@@ -6,7 +6,7 @@
 
 <p align="center"><strong>Dockerized Auto-SSL Modern Platform</strong></p>
 
-<p align="center"><a href="https://sistematlan.github.io/damp/">Project site</a></p>
+<p align="center"><a href="https://damp.sistematlan.com">damp.sistematlan.com</a> · <a href="https://damp.sistematlan.com/en/">English Docs</a></p>
 
 <p align="center">
 A modern, open-source replacement for MAMP, XAMPP, WAMP, and LAMP.<br>

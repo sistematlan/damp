@@ -21,22 +21,26 @@ import (
 var validDBName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 
 type DatabaseClient struct {
-	dsn string
+	dsn      string
+	password string
 }
 
 type PostgresClient struct {
-	dsn string
+	dsn      string
+	password string
 }
 
 func NewDatabaseClient(host, password string) *DatabaseClient {
 	return &DatabaseClient{
-		dsn: fmt.Sprintf("root:%s@tcp(%s:3306)/?timeout=2s&readTimeout=2s&writeTimeout=2s", password, host),
+		dsn:      fmt.Sprintf("root:%s@tcp(%s:3306)/?timeout=2s&readTimeout=2s&writeTimeout=2s", password, host),
+		password: password,
 	}
 }
 
 func NewPostgresClient(host, password string) *PostgresClient {
 	return &PostgresClient{
-		dsn: fmt.Sprintf("host=%s port=5432 user=root password=%s dbname=postgres sslmode=disable", host, password),
+		dsn:      fmt.Sprintf("host=%s port=5432 user=root password=%s dbname=postgres sslmode=disable connect_timeout=2", host, password),
+		password: password,
 	}
 }
 
@@ -78,7 +82,7 @@ func (d *DatabaseClient) ListDatabasesContext(ctx context.Context) ([]string, er
 	}
 	defer rows.Close()
 
-	var databases []string
+	databases := []string{}
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
@@ -92,6 +96,9 @@ func (d *DatabaseClient) ListDatabasesContext(ctx context.Context) ([]string, er
 }
 
 func (d *DatabaseClient) CreateDatabase(name string) error {
+	if !validDBName.MatchString(name) {
+		return fmt.Errorf("invalid database name")
+	}
 	db, err := d.connect()
 	if err != nil {
 		return err
@@ -106,6 +113,9 @@ func (d *DatabaseClient) CreateDatabase(name string) error {
 }
 
 func (d *DatabaseClient) DropDatabase(name string) error {
+	if !validDBName.MatchString(name) {
+		return fmt.Errorf("invalid database name")
+	}
 	db, err := d.connect()
 	if err != nil {
 		return err
@@ -116,21 +126,11 @@ func (d *DatabaseClient) DropDatabase(name string) error {
 	return err
 }
 
-func (d *DatabaseClient) DumpDatabase(name string, outputPath string) error {
-	// Extract credentials from DSN
-	// DSN format: root:password@tcp(host:3306)/
-	parts := strings.Split(d.dsn, "@")
-	if len(parts) != 2 {
-		return fmt.Errorf("invalid DSN format")
+func (d *DatabaseClient) DumpBytes(name string) ([]byte, error) {
+	if !validDBName.MatchString(name) {
+		return nil, fmt.Errorf("invalid database name")
 	}
-	credParts := strings.Split(parts[0], ":")
-	if len(credParts) != 2 {
-		return fmt.Errorf("invalid credentials in DSN")
-	}
-	password := credParts[1]
-
-	// Use docker exec with environment variable to avoid password in process list (B18)
-	cmd := exec.Command("docker", "exec", "-e", "MYSQL_PWD="+password, "damp-db", "mysqldump",
+	cmd := exec.Command("docker", "exec", "-e", "MYSQL_PWD="+d.password, "damp-db", "mysqldump",
 		"-uroot",
 		"--single-transaction",
 		"--routines",
@@ -139,13 +139,19 @@ func (d *DatabaseClient) DumpDatabase(name string, outputPath string) error {
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("mysqldump failed: %w\nOutput: %s", err, string(output))
+		return nil, fmt.Errorf("mysqldump failed: %w (%s)", err, strings.TrimSpace(string(output)))
 	}
+	return output, nil
+}
 
+func (d *DatabaseClient) DumpDatabase(name string, outputPath string) error {
+	output, err := d.DumpBytes(name)
+	if err != nil {
+		return err
+	}
 	if err := os.WriteFile(outputPath, output, 0644); err != nil {
 		return fmt.Errorf("failed to write dump file: %w", err)
 	}
-
 	return nil
 }
 
@@ -174,7 +180,7 @@ func (p *PostgresClient) ListDatabasesContext(ctx context.Context) ([]string, er
 	}
 	defer rows.Close()
 
-	var databases []string
+	databases := []string{}
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
@@ -188,6 +194,9 @@ func (p *PostgresClient) ListDatabasesContext(ctx context.Context) ([]string, er
 }
 
 func (p *PostgresClient) CreateDatabase(name string) error {
+	if !validDBName.MatchString(name) {
+		return fmt.Errorf("invalid database name")
+	}
 	db, err := p.connectMaintenance()
 	if err != nil {
 		return err
@@ -199,6 +208,9 @@ func (p *PostgresClient) CreateDatabase(name string) error {
 }
 
 func (p *PostgresClient) DropDatabase(name string) error {
+	if !validDBName.MatchString(name) {
+		return fmt.Errorf("invalid database name")
+	}
 	db, err := p.connectMaintenance()
 	if err != nil {
 		return err
@@ -207,6 +219,18 @@ func (p *PostgresClient) DropDatabase(name string) error {
 
 	_, err = db.Exec(fmt.Sprintf("DROP DATABASE IF EXISTS \"%s\"", name))
 	return err
+}
+
+func (p *PostgresClient) DumpBytes(name string) ([]byte, error) {
+	if !validDBName.MatchString(name) {
+		return nil, fmt.Errorf("invalid database name")
+	}
+	cmd := exec.Command("docker", "exec", "-e", "PGPASSWORD="+p.password, "damp-postgres", "pg_dump", "-U", "root", name)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("pg_dump failed: %w (%s)", err, strings.TrimSpace(string(output)))
+	}
+	return output, nil
 }
 
 // ── Redis (via TCP) ───────────────────────────────────────
@@ -227,7 +251,7 @@ func GetRedisInfo(host string) RedisInfo {
 
 	info := RedisInfo{Connected: true}
 
-	conn.SetDeadline(time.Now().Add(750 * time.Millisecond))
+	_ = conn.SetDeadline(time.Now().Add(750 * time.Millisecond))
 	fmt.Fprintf(conn, "*2\r\n$4\r\nINFO\r\n$3\r\nall\r\n")
 
 	scanner := bufio.NewScanner(conn)
@@ -260,7 +284,7 @@ func HandleDatabases(w http.ResponseWriter, r *http.Request, dc *DatabaseClient,
 		if engine == "postgres" {
 			dbs, err := pg.ListDatabases()
 			if err != nil {
-				jsonError(w, err.Error(), http.StatusInternalServerError)
+				jsonError(w, "PostgreSQL is offline. Start it from Overview first.", http.StatusServiceUnavailable)
 				return
 			}
 			jsonResponse(w, dbs)
@@ -268,7 +292,7 @@ func HandleDatabases(w http.ResponseWriter, r *http.Request, dc *DatabaseClient,
 		}
 		dbs, err := dc.ListDatabases()
 		if err != nil {
-			jsonError(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, "MySQL is offline. Start it from Overview first.", http.StatusServiceUnavailable)
 			return
 		}
 		jsonResponse(w, dbs)
@@ -279,7 +303,7 @@ func HandleDatabases(w http.ResponseWriter, r *http.Request, dc *DatabaseClient,
 			Engine string `json:"engine"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
-			jsonError(w, "Invalid name", http.StatusBadRequest)
+			jsonError(w, "Database name is required", http.StatusBadRequest)
 			return
 		}
 		if !validDBName.MatchString(body.Name) {
@@ -288,12 +312,12 @@ func HandleDatabases(w http.ResponseWriter, r *http.Request, dc *DatabaseClient,
 		}
 		if body.Engine == "postgres" {
 			if err := pg.CreateDatabase(body.Name); err != nil {
-				jsonError(w, err.Error(), http.StatusInternalServerError)
+				jsonError(w, "Could not create PostgreSQL database (is PostgreSQL running?): "+err.Error(), http.StatusServiceUnavailable)
 				return
 			}
 		} else {
 			if err := dc.CreateDatabase(body.Name); err != nil {
-				jsonError(w, err.Error(), http.StatusInternalServerError)
+				jsonError(w, "Could not create MySQL database (is MySQL running?): "+err.Error(), http.StatusServiceUnavailable)
 				return
 			}
 		}
@@ -305,9 +329,32 @@ func HandleDatabases(w http.ResponseWriter, r *http.Request, dc *DatabaseClient,
 }
 
 func HandleDatabaseAction(w http.ResponseWriter, r *http.Request, dc *DatabaseClient, pg *PostgresClient) {
-	name := strings.TrimPrefix(r.URL.Path, "/api/databases/")
-	if name == "" || !validDBName.MatchString(name) {
+	trimmed := strings.TrimPrefix(r.URL.Path, "/api/databases/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" || !validDBName.MatchString(parts[0]) {
 		jsonError(w, "Invalid database name", http.StatusBadRequest)
+		return
+	}
+	name := parts[0]
+	engine := r.URL.Query().Get("engine")
+
+	// GET /api/databases/{name}/export?engine=mysql|postgres
+	if len(parts) == 2 && parts[1] == "export" && r.Method == http.MethodGet {
+		var dump []byte
+		var err error
+		if engine == "postgres" {
+			dump, err = pg.DumpBytes(name)
+		} else {
+			dump, err = dc.DumpBytes(name)
+		}
+		if err != nil {
+			jsonError(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		filename := fmt.Sprintf("%s_%s.sql", name, time.Now().Format("20060102_150405"))
+		w.Header().Set("Content-Type", "application/sql; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+		_, _ = w.Write(dump)
 		return
 	}
 
@@ -316,7 +363,6 @@ func HandleDatabaseAction(w http.ResponseWriter, r *http.Request, dc *DatabaseCl
 		return
 	}
 
-	engine := r.URL.Query().Get("engine")
 	if engine == "postgres" {
 		if err := pg.DropDatabase(name); err != nil {
 			jsonError(w, err.Error(), http.StatusInternalServerError)

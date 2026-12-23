@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,42 +40,116 @@ func recoveryMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := r.Header.Get("Origin")
-		if isLocalOrigin(origin) {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
-		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+func configuredDashboardHosts() map[string]bool {
+	tld := strings.ToLower(strings.TrimSpace(os.Getenv("DAMP_TLD")))
+	if tld == "" {
+		tld = "test"
+	}
+	hosts := map[string]bool{
+		"localhost":       true,
+		"127.0.0.1":       true,
+		"::1":             true,
+		"damp-dashboard":  true,
+		"damp." + tld:     true,
+		"damp.localhost":  true,
+	}
+	if customDomain := strings.ToLower(strings.TrimSpace(os.Getenv("DAMP_DOMAIN"))); customDomain != "" {
+		hosts[customDomain] = true
+	}
+	if bind := strings.ToLower(strings.TrimSpace(os.Getenv("DAMP_BIND"))); bind != "" && bind != "0.0.0.0" {
+		hosts[bind] = true
+	}
+	return hosts
+}
 
-		if r.Method == http.MethodOptions {
-			if origin != "" && !isLocalOrigin(origin) {
-				http.Error(w, "Origin not allowed", http.StatusForbidden)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		if origin != "" && !isLocalOrigin(origin) {
-			http.Error(w, "Origin not allowed", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+func stripHostPort(hostport string) string {
+	hostport = strings.TrimSpace(strings.ToLower(hostport))
+	if hostport == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		return strings.Trim(h, "[]")
+	}
+	return strings.Trim(hostport, "[]")
+}
+
+func isAllowedHost(hostHeader string) bool {
+	h := stripHostPort(hostHeader)
+	if h == "" {
+		return false
+	}
+	return configuredDashboardHosts()[h]
 }
 
 func isLocalOrigin(origin string) bool {
-	if origin == "" || origin == "tauri://localhost" || origin == "https://tauri.localhost" {
+	if origin == "" {
 		return true
 	}
 	u, err := url.Parse(origin)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
-	host := u.Hostname()
-	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	host := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	return configuredDashboardHosts()[host]
+}
+
+func checkDashboardToken(r *http.Request) bool {
+	expected := strings.TrimSpace(os.Getenv("DAMP_DASHBOARD_TOKEN"))
+	if expected == "" {
+		return true
+	}
+	candidate := ""
+	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		candidate = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+	}
+	if candidate == "" {
+		candidate = strings.TrimSpace(r.Header.Get("X-Damp-Token"))
+	}
+	if candidate == "" {
+		if c, err := r.Cookie("damp_token"); err == nil {
+			candidate = strings.TrimSpace(c.Value)
+		}
+	}
+	if candidate == "" {
+		candidate = strings.TrimSpace(r.URL.Query().Get("token"))
+	}
+	return subtle.ConstantTimeCompare([]byte(candidate), []byte(expected)) == 1
+}
+
+func securityMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Prevent DNS-rebinding attacks against local API endpoints
+		if r.Host != "" && !isAllowedHost(r.Host) {
+			http.Error(w, "Host not allowed", http.StatusForbidden)
+			return
+		}
+
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			if !isLocalOrigin(origin) {
+				http.Error(w, "Origin not allowed", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+		}
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Damp-Token")
+
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		if strings.HasPrefix(r.URL.Path, "/api/") && !checkDashboardToken(r) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"Authentication token required (DAMP_DASHBOARD_TOKEN)"}`))
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 type statusWriter struct {
@@ -90,6 +166,10 @@ func (w *statusWriter) Flush() {
 	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
 	}
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func loggingMiddleware(next http.Handler) http.Handler {
@@ -144,7 +224,7 @@ func main() {
 
 	// API routes
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
-		internal.HandleStatus(w, r, dockerClient, dbClient, pgClient, redisHost)
+		internal.HandleStatus(w, r, dockerClient, dbClient, pgClient, redisHost, configClient)
 	})
 	mux.HandleFunc("/api/containers", func(w http.ResponseWriter, r *http.Request) {
 		internal.HandleContainers(w, r, dockerClient)
@@ -185,11 +265,11 @@ func main() {
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte(`{"error":"` + err.Error() + `"}`))
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(projects)
+		_ = json.NewEncoder(w).Encode(projects)
 	})
 	mux.HandleFunc("/api/projects/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
@@ -216,22 +296,23 @@ func main() {
 		fileServer.ServeHTTP(w, r)
 	})
 
-	// Apply middleware
-	handler := loggingMiddleware(corsMiddleware(recoveryMiddleware(mux)))
+	handler := loggingMiddleware(securityMiddleware(recoveryMiddleware(mux)))
 
 	bind := os.Getenv("DASHBOARD_BIND")
 	if bind == "" {
 		bind = "127.0.0.1"
 	}
+	// Note: WriteTimeout is intentionally 0 so long-lived SSE streams (/api/events
+	// and container log streams) are not forcibly terminated every 15 seconds.
 	server := &http.Server{
-		Addr:         bind + ":" + port,
-		Handler:      handler,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		Addr:              bind + ":" + port,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      0,
+		IdleTimeout:       60 * time.Second,
 	}
 
-	// Graceful shutdown setup
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 

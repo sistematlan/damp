@@ -29,11 +29,23 @@ TEMPLATES_DIR="$DAMP_CORE_DIR/templates"
 
 # Load .env for DAMP_TLD and other settings
 if [ -f "$DAMP_CORE_DIR/.env" ]; then
+  # Auto-migrate legacy 127.0.0.1: prefixes inside *_PORT vars (now controlled by DAMP_BIND)
+  if grep -qE '^[A-Z_]+_PORT=127\.0\.0\.1:' "$DAMP_CORE_DIR/.env" 2>/dev/null; then
+    if [[ "$OSTYPE" == "darwin"* ]]; then
+      sed -i '' -E 's/^([A-Z_]+_PORT)=127\.0\.0\.1:/\1=/' "$DAMP_CORE_DIR/.env"
+    else
+      sed -i -E 's/^([A-Z_]+_PORT)=127\.0\.0\.1:/\1=/' "$DAMP_CORE_DIR/.env"
+    fi
+  fi
   set -a
   source "$DAMP_CORE_DIR/.env"
   set +a
 fi
 DAMP_TLD="${DAMP_TLD:-test}"
+if [ "$DAMP_TLD" = "local" ]; then
+  echo -e "${YELLOW}⚠ DAMP_TLD=local conflicts with macOS Bonjour/WebRTC; falling back to 'test'.${NC}" >&2
+  DAMP_TLD="test"
+fi
 
 # ── Detect project type from existing files ────────────────────
 detect_template() {
@@ -245,6 +257,9 @@ services:
     build: .
     container_name: ${project}
     hostname: ${project}
+    labels:
+      com.damp.managed: "true"
+      com.damp.project: "${project}"
     environment:
       - CI_ENVIRONMENT=development
       - database.default.hostname=damp-db
@@ -276,6 +291,9 @@ services:
   app:
     build: .
     container_name: ${project}
+    labels:
+      com.damp.managed: "true"
+      com.damp.project: "${project}"
     volumes:
       - ./:/app
     environment:
@@ -298,6 +316,9 @@ services:
     image: nginx:alpine
     container_name: ${project}-nginx
     hostname: ${project}
+    labels:
+      com.damp.managed: "true"
+      com.damp.project: "${project}"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./:/app:ro
@@ -323,6 +344,9 @@ services:
   app:
     build: .
     container_name: ${project}
+    labels:
+      com.damp.managed: "true"
+      com.damp.project: "${project}"
     volumes:
       - ./:/app
     environment:
@@ -339,6 +363,9 @@ services:
     image: nginx:alpine
     container_name: ${project}-nginx
     hostname: ${project}
+    labels:
+      com.damp.managed: "true"
+      com.damp.project: "${project}"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./:/app:ro
@@ -365,6 +392,9 @@ services:
     build: .
     container_name: ${project}
     hostname: ${project}
+    labels:
+      com.damp.managed: "true"
+      com.damp.project: "${project}"
     volumes:
       - ./:/var/www/html
     environment:
@@ -393,6 +423,9 @@ services:
     image: node:22-alpine
     container_name: ${project}
     hostname: ${project}
+    labels:
+      com.damp.managed: "true"
+      com.damp.project: "${project}"
     working_dir: /app
     volumes:
       - ./:/app
@@ -421,6 +454,9 @@ services:
     image: wordpress:latest
     container_name: ${project}
     hostname: ${project}
+    labels:
+      com.damp.managed: "true"
+      com.damp.project: "${project}"
     restart: unless-stopped
     mem_limit: 512m
     memswap_limit: 512m
@@ -876,7 +912,7 @@ setup_project() {
   # the HTTP listener is the nginx "<project>-web", not the PHP container).
   local upstream=""
   if [ -f "$target/docker-compose.yml" ]; then
-    upstream=$(grep -E 'container_name:.*-web' "$target/docker-compose.yml" | head -1 | awk '{print $2}' || true)
+    upstream=$(grep -E 'container_name:.*-(web|nginx)' "$target/docker-compose.yml" | head -1 | awk '{print $2}' || true)
     [ -z "$upstream" ] && upstream=$(grep -m1 'container_name:' "$target/docker-compose.yml" | awk '{print $2}' || true)
   fi
   [ -z "$upstream" ] && upstream="$project"
@@ -884,6 +920,7 @@ setup_project() {
   mkdir -p "$PROJECTS_DIR"
   cat > "$PROJECTS_DIR/${project}.caddy" <<EOF
 ${domain} {
+    import common
     reverse_proxy ${upstream}:${proxy_port}
 }
 EOF
@@ -911,9 +948,10 @@ EOF
   # 3b. Sync to Windows host
   sync_windows_host "$domain"
 
-  # 4. Reload Caddy to pick up new config
+  # 4. Reload Caddy seamlessly without dropping connections
   echo -e "${DIM}Reloading Caddy...${NC}"
-  docker compose up -d caddy --force-recreate >/dev/null 2>&1 || true
+  docker exec damp-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || \
+    docker compose up -d caddy >/dev/null 2>&1 || true
 
   # 4b. Clean up residual files that interfere with Docker Compose
   if [ -f "$target/compose.yaml" ]; then
@@ -1158,7 +1196,8 @@ case "${1:-help}" in
 
   # ── Reload Caddy ─────────────────────────────────────────────
   reload)
-    docker compose up -d caddy --force-recreate
+    docker exec damp-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || \
+      docker compose up -d caddy
     echo -e "${GREEN}Caddy reloaded.${NC}"
     ;;
 
@@ -1205,14 +1244,14 @@ case "${1:-help}" in
       echo "Usage: damp stop <project-name>"
       exit 1
     fi
-    # Stop all containers with this project prefix
-    containers=$(docker ps -q --filter "name=^${project}-" 2>/dev/null)
+    # Stop all containers matching project name or prefix
+    containers=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -E "^${project}(-|$)" || true)
     if [ -z "$containers" ]; then
       echo -e "${YELLOW}No running containers found for '$project'.${NC}"
       exit 0
     fi
     echo -e "${YELLOW}Stopping $project...${NC}"
-    docker stop $containers
+    echo "$containers" | while read -r ctr; do [ -n "$ctr" ] && docker stop "$ctr"; done
     echo -e "${YELLOW}$project stopped.${NC}"
     ;;
 
@@ -1538,7 +1577,7 @@ case "${1:-help}" in
     for caddy_file in "$PROJECTS_DIR"/*.caddy; do
       name="$(basename "$caddy_file" .caddy)"
       domain="${name}.${DAMP_TLD}"
-      status=$(docker ps --filter "name=^${name}-" --format "{{.Status}}" 2>/dev/null | head -1)
+      status=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -E "^${name}(-|$)" | head -1 || true)
       if [ -n "$status" ]; then
         printf "  %-20s %-25s ${GREEN}%-10s${NC}\n" "$name" "$domain" "running"
       else

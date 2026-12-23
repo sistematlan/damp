@@ -2,7 +2,9 @@ package internal
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,11 +38,13 @@ type DockerClient struct {
 
 type ContainerInfo struct {
 	Name      string              `json:"name"`
+	Project   string              `json:"project,omitempty"`
 	Status    string              `json:"status"`
 	State     string              `json:"state"`
 	Image     string              `json:"image"`
 	IsDamp    bool                `json:"is_damp"`
-	HostPath  string              `json:"host_path,omitempty"` // New field
+	Managed   bool                `json:"managed"`
+	HostPath  string              `json:"host_path,omitempty"`
 	Resources *ContainerResources `json:"resources,omitempty"`
 }
 
@@ -96,7 +100,6 @@ func NewDockerClient() (*DockerClient, error) {
 	}
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
 
-	// Test connection
 	resp, err := client.Get("http://localhost/version")
 	if err != nil {
 		return nil, fmt.Errorf("cannot connect to Docker: %w", err)
@@ -242,9 +245,6 @@ func (d *DockerClient) attachResources(ctx context.Context, containers []Contain
 	return summary
 }
 
-// resourcesSnapshot keeps Docker's relatively slow stats sampling off the
-// request path. Callers receive the latest immutable sample while a stale
-// cache is refreshed in the background.
 func (d *DockerClient) resourcesSnapshot(containers []ContainerInfo) RuntimeSummary {
 	d.resourceMu.RLock()
 	for i := range containers {
@@ -299,44 +299,47 @@ func (d *DockerClient) dockerPost(path string) error {
 	return nil
 }
 
-// ListContainers returns containers, optionally filtered by the 'damp' network
+func isContainerDampManaged(name string, labels map[string]string, networks map[string]json.RawMessage) bool {
+	if strings.HasPrefix(name, "damp-") {
+		return true
+	}
+	if labels != nil && labels["com.damp.managed"] == "true" {
+		return true
+	}
+	if networks != nil {
+		if _, onDampNet := networks[NetworkName]; onDampNet {
+			return true
+		}
+	}
+	return false
+}
+
+// ListContainers returns containers, optionally filtered to DAMP-managed ones.
+// Unlike querying /networks/damp (which omits stopped containers), inspecting
+// container labels + NetworkSettings.Networks preserves stopped/exited containers.
 func (d *DockerClient) ListContainers(ctx context.Context, onlyDamp bool) ([]ContainerInfo, error) {
-	// 1. Get all containers from Docker API
-	data, err := d.dockerGet("/containers/json?all=true")
+	data, err := d.dockerGetContext(ctx, "/containers/json?all=true")
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
 	}
 
 	var rawContainers []struct {
-		Names  []string `json:"Names"`
-		State  string   `json:"State"`
-		Status string   `json:"Status"`
-		Image  string   `json:"Image"`
+		Names           []string          `json:"Names"`
+		State           string            `json:"State"`
+		Status          string            `json:"Status"`
+		Image           string            `json:"Image"`
+		Labels          map[string]string `json:"Labels"`
+		NetworkSettings struct {
+			Networks map[string]json.RawMessage `json:"Networks"`
+		} `json:"NetworkSettings"`
 		Mounts []struct {
-			Source string `json:"Source"`
-			Type   string `json:"Type"`
+			Source      string `json:"Source"`
+			Destination string `json:"Destination"`
+			Type        string `json:"Type"`
 		} `json:"Mounts"`
 	}
 	if err := json.Unmarshal(data, &rawContainers); err != nil {
 		return nil, fmt.Errorf("decode containers: %w", err)
-	}
-
-	// 2. If filtering by network, get damp network info
-	dampContainerNames := make(map[string]bool)
-	if onlyDamp {
-		netData, err := d.dockerGet("/networks/" + NetworkName)
-		if err == nil {
-			var networkInfo struct {
-				Containers map[string]struct {
-					Name string `json:"Name"`
-				} `json:"Containers"`
-			}
-			if err := json.Unmarshal(netData, &networkInfo); err == nil {
-				for _, ep := range networkInfo.Containers {
-					dampContainerNames[ep.Name] = true
-				}
-			}
-		}
 	}
 
 	var result []ContainerInfo
@@ -345,36 +348,52 @@ func (d *DockerClient) ListContainers(ctx context.Context, onlyDamp bool) ([]Con
 			continue
 		}
 		name := strings.TrimPrefix(c.Names[0], "/")
-
-		// Apply network filter if requested
-		if onlyDamp && !dampContainerNames[name] {
+		managed := isContainerDampManaged(name, c.Labels, c.NetworkSettings.Networks)
+		if onlyDamp && !managed {
 			continue
 		}
 
-		// Try to find the host path from mounts (Smart Detection)
+		isCore := strings.HasPrefix(name, "damp-") || (c.Labels != nil && c.Labels["com.damp.role"] == "core")
+		project := ""
+		if c.Labels != nil {
+			project = c.Labels["com.damp.project"]
+			if project == "" && !isCore {
+				project = c.Labels["com.docker.compose.project"]
+			}
+		}
+
 		hostPath := ""
-		for _, m := range c.Mounts {
-			if m.Type == "bind" && !strings.Contains(m.Source, "/.damp/") && !strings.Contains(m.Source, "/caddy") {
-				hostPath = m.Source
-				break
+		if c.Labels != nil && c.Labels["com.docker.compose.project.working_dir"] != "" {
+			hostPath = c.Labels["com.docker.compose.project.working_dir"]
+		}
+		if hostPath == "" {
+			for _, m := range c.Mounts {
+				if m.Type == "bind" &&
+					(m.Destination == "/app" || m.Destination == "/var/www/html") &&
+					!strings.Contains(m.Source, "/.damp/") &&
+					!strings.Contains(m.Source, "/caddy") {
+					hostPath = m.Source
+					break
+				}
 			}
 		}
 
 		result = append(result, ContainerInfo{
 			Name:     name,
+			Project:  project,
 			Status:   c.Status,
 			State:    c.State,
 			Image:    c.Image,
-			IsDamp:   strings.HasPrefix(name, "damp-"),
+			IsDamp:   isCore,
+			Managed:  managed,
 			HostPath: hostPath,
 		})
 	}
 	return result, nil
 }
 
-// GetAllContainers is now a simple wrapper (B20)
 func (d *DockerClient) GetAllContainers() ([]ContainerInfo, error) {
-	return d.ListContainers(context.Background(), false)
+	return d.ListContainers(context.Background(), true)
 }
 
 func (d *DockerClient) StartContainer(ctx context.Context, name string) error {
@@ -393,43 +412,36 @@ func belongsToProject(containerName, projectName string) bool {
 	return containerName == projectName || strings.HasPrefix(containerName, projectName+"-")
 }
 
-// Start/stop all containers matching a project prefix (e.g. "myproject-")
-func (d *DockerClient) ProjectAction(ctx context.Context, projectName string, action string) (int, error) {
-	// List ALL containers (including stopped) - not just damp network
-	data, err := d.dockerGet("/containers/json?all=true")
-	if err != nil {
-		return 0, err
+func containerMatchesProject(c ContainerInfo, projectName string) bool {
+	if c.Project == projectName {
+		return true
 	}
+	return belongsToProject(c.Name, projectName)
+}
 
-	var rawContainers []struct {
-		Names []string `json:"Names"`
-		State string   `json:"State"`
-	}
-	if err := json.Unmarshal(data, &rawContainers); err != nil {
+func (d *DockerClient) ProjectAction(ctx context.Context, projectName string, action string) (int, error) {
+	containers, err := d.ListContainers(ctx, true)
+	if err != nil {
 		return 0, err
 	}
 
 	affected := 0
 	var actionErrors []string
-	for _, rc := range rawContainers {
-		if len(rc.Names) == 0 {
-			continue
-		}
-		name := strings.TrimPrefix(rc.Names[0], "/")
-		if !belongsToProject(name, projectName) {
+	for _, rc := range containers {
+		if rc.IsDamp || !containerMatchesProject(rc, projectName) {
 			continue
 		}
 		var actionErr error
 		switch action {
 		case "start":
-			actionErr = d.StartContainer(ctx, name)
+			actionErr = d.StartContainer(ctx, rc.Name)
 		case "stop":
-			actionErr = d.StopContainer(ctx, name)
+			actionErr = d.StopContainer(ctx, rc.Name)
 		case "restart":
-			actionErr = d.RestartContainer(ctx, name)
+			actionErr = d.RestartContainer(ctx, rc.Name)
 		}
 		if actionErr != nil {
-			actionErrors = append(actionErrors, name+": "+actionErr.Error())
+			actionErrors = append(actionErrors, rc.Name+": "+actionErr.Error())
 			continue
 		}
 		affected++
@@ -446,7 +458,6 @@ func HandleProjectAction(w http.ResponseWriter, r *http.Request, dc *DockerClien
 		return
 	}
 
-	// /api/projects/{name}/{action}
 	path := strings.TrimPrefix(r.URL.Path, "/api/projects/")
 	parts := strings.SplitN(path, "/", 2)
 	if len(parts) < 2 {
@@ -467,30 +478,26 @@ func HandleProjectAction(w http.ResponseWriter, r *http.Request, dc *DockerClien
 		return
 	}
 
-	// Record start request timestamp so ListProjectsFromCaddy can show "starting"
 	if action == "start" || action == "restart" {
-		cc.RecordStartRequest(name)
+		_ = cc.RecordStartRequest(name)
 	}
 
 	affected, err := dc.ProjectAction(r.Context(), name, action)
 
-	// Smart Start Improvement: If start requested and no containers exist, ensure environment is ready
+	// Smart Start: If start requested and no containers exist yet, bring up compose stack
 	if action == "start" && affected == 0 && err == nil {
 		projectPath := cc.GetProjectPath(name)
 
 		if projectPath == "" {
-			// Tell the frontend we need a path to start this project (it's unlinked)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusPreconditionRequired)
-			json.NewEncoder(w).Encode(map[string]string{
+			_ = json.NewEncoder(w).Encode(map[string]string{
 				"error":   "path_required",
 				"message": "Project path unknown. Please link a folder.",
 			})
 			return
 		}
 
-		// Ensure database exists before starting (B13 enhancement)
-		// We use a temporary dbClient for this check
 		dbHost := os.Getenv("DB_HOST")
 		if dbHost == "" {
 			dbHost = "damp-db"
@@ -498,23 +505,24 @@ func HandleProjectAction(w http.ResponseWriter, r *http.Request, dc *DockerClien
 		dbPass := os.Getenv("DB_ROOT_PASSWORD")
 		dbClient := NewDatabaseClient(dbHost, dbPass)
 
-		dbName := strings.ReplaceAll(name, "-", "_") + "_db"
-		dbs, _ := dbClient.ListDatabases()
-		exists := false
-		for _, d := range dbs {
-			if d == dbName {
-				exists = true
-				break
+		dbName := cc.ProjectDatabaseName(projectPath, name)
+		if dbName != "" {
+			dbs, _ := dbClient.ListDatabases()
+			exists := false
+			for _, d := range dbs {
+				if d == dbName {
+					exists = true
+					break
+				}
+			}
+			if !exists {
+				log.Printf("SmartStart: Creating missing database %s for project %s", dbName, name)
+				_ = dbClient.CreateDatabase(dbName)
 			}
 		}
-		if !exists {
-			log.Printf("SmartStart: Creating missing database %s for project %s", dbName, name)
-			dbClient.CreateDatabase(dbName)
-		}
 
-		// Now trigger the docker compose up
 		go func() {
-			cmd := exec.Command("docker", "compose", "--project-directory", projectPath, "up", "-d")
+			cmd := exec.Command("docker", "compose", "--project-directory", projectPath, "up", "-d", "--build", "--remove-orphans")
 			cmd.Dir = projectPath
 			out, err := cmd.CombinedOutput()
 			if err != nil {
@@ -551,18 +559,92 @@ func (d *DockerClient) Ping(ctx context.Context) error {
 	return nil
 }
 
-func (d *DockerClient) StreamLogs(name string) (io.ReadCloser, error) {
-	// Reusing the same transport as d.httpClient to avoid goroutine leaks
-	// but with a dedicated client that has no timeout for streaming.
+func (d *DockerClient) StreamLogs(ctx context.Context, name string) (io.ReadCloser, error) {
 	client := &http.Client{
 		Transport: d.httpClient.Transport,
 		Timeout:   0,
 	}
-	resp, err := client.Get("http://localhost/containers/" + name + "/logs?stdout=true&stderr=true&follow=true&tail=100")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/containers/"+name+"/logs?stdout=true&stderr=true&follow=true&tail=150", nil)
 	if err != nil {
 		return nil, err
 	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("docker logs error %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
 	return resp.Body, nil
+}
+
+// demuxDockerLogs parses either Docker's 8-byte multiplexed log stream
+// ([stream_type, 0, 0, 0, uint32_be_len][payload]) or raw TTY log lines,
+// emitting clean lines without truncating characters on multi-line output.
+func demuxDockerLogs(r io.Reader, emit func(string) error) error {
+	br := bufio.NewReaderSize(r, 32*1024)
+	peek, err := br.Peek(8)
+	if err != nil && len(peek) == 0 {
+		if err == io.EOF {
+			return nil
+		}
+		return err
+	}
+
+	isMultiplexed := len(peek) == 8 && peek[0] <= 2 && peek[1] == 0 && peek[2] == 0 && peek[3] == 0
+	if !isMultiplexed {
+		scanner := bufio.NewScanner(br)
+		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+		for scanner.Scan() {
+			line := strings.TrimRight(scanner.Text(), "\r")
+			if err := emit(line); err != nil {
+				return err
+			}
+		}
+		return scanner.Err()
+	}
+
+	var partial bytes.Buffer
+	header := make([]byte, 8)
+	for {
+		if _, err := io.ReadFull(br, header); err != nil {
+			if partial.Len() > 0 {
+				_ = emit(strings.TrimRight(partial.String(), "\r"))
+			}
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return nil
+			}
+			return err
+		}
+		frameLen := binary.BigEndian.Uint32(header[4:8])
+		if frameLen == 0 {
+			continue
+		}
+		payload := make([]byte, frameLen)
+		if _, err := io.ReadFull(br, payload); err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return nil
+			}
+			return err
+		}
+
+		for len(payload) > 0 {
+			idx := bytes.IndexByte(payload, '\n')
+			if idx < 0 {
+				partial.Write(payload)
+				break
+			}
+			partial.Write(payload[:idx])
+			line := strings.TrimRight(partial.String(), "\r")
+			partial.Reset()
+			if err := emit(line); err != nil {
+				return err
+			}
+			payload = payload[idx+1:]
+		}
+	}
 }
 
 // HTTP Handlers
@@ -572,7 +654,6 @@ func HandleContainers(w http.ResponseWriter, r *http.Request, dc *DockerClient) 
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	// Default to only showing DAMP containers for the main containers list
 	containers, err := dc.ListContainers(r.Context(), true)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
@@ -630,7 +711,7 @@ func HandleContainerAction(w http.ResponseWriter, r *http.Request, dc *DockerCli
 	case "restart":
 		err = dc.RestartContainer(ctx, name)
 	default:
-		http.Error(w, "Unknown action: "+action, http.StatusBadRequest)
+		jsonError(w, "Unknown action: "+action, http.StatusBadRequest)
 		return
 	}
 
@@ -647,35 +728,31 @@ func handleContainerLogs(w http.ResponseWriter, r *http.Request, dc *DockerClien
 		http.Error(w, "Streaming not supported", http.StatusInternalServerError)
 		return
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	reader, err := dc.StreamLogs(name)
+	ctx := r.Context()
+	reader, err := dc.StreamLogs(ctx, name)
 	if err != nil {
-		fmt.Fprintf(w, "event: error\ndata: %s\n\n", err.Error())
+		fmt.Fprintf(w, "event: error\ndata: %s\n\n", strings.ReplaceAll(err.Error(), "\n", " "))
 		flusher.Flush()
 		return
 	}
 	defer reader.Close()
 
-	ctx := r.Context()
-	scanner := bufio.NewScanner(reader)
-	for scanner.Scan() {
+	_ = demuxDockerLogs(reader, func(line string) error {
 		select {
 		case <-ctx.Done():
-			return
+			return ctx.Err()
 		default:
-			line := scanner.Bytes()
-			// Docker log lines have 8-byte header prefix
-			if len(line) > 8 {
-				line = line[8:]
-			}
-			fmt.Fprintf(w, "event: log-line\ndata: %s\n\n", strings.ReplaceAll(string(line), "\n", ""))
+			fmt.Fprintf(w, "event: log-line\ndata: %s\n\n", line)
 			flusher.Flush()
+			return nil
 		}
-	}
+	})
 }
 
 func HandleSSEEvents(w http.ResponseWriter, r *http.Request, dc *DockerClient) {
@@ -684,6 +761,7 @@ func HandleSSEEvents(w http.ResponseWriter, r *http.Request, dc *DockerClient) {
 		http.Error(w, "Streaming not supported", http.StatusInternalServerError)
 		return
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -706,9 +784,9 @@ func HandleSSEEvents(w http.ResponseWriter, r *http.Request, dc *DockerClient) {
 }
 
 func sendContainerStatus(w http.ResponseWriter, flusher http.Flusher, dc *DockerClient, ctx context.Context) {
-	containers, err := dc.ListContainers(ctx, false)
+	containers, err := dc.ListContainers(ctx, true)
 	if err != nil {
-		fmt.Fprintf(w, "event: error\ndata: %s\n\n", err.Error())
+		fmt.Fprintf(w, "event: error\ndata: %s\n\n", strings.ReplaceAll(err.Error(), "\n", " "))
 		flusher.Flush()
 		return
 	}
@@ -717,7 +795,7 @@ func sendContainerStatus(w http.ResponseWriter, flusher http.Flusher, dc *Docker
 	flusher.Flush()
 }
 
-func HandleStatus(w http.ResponseWriter, r *http.Request, dc *DockerClient, db *DatabaseClient, pg *PostgresClient, redisHost string) {
+func HandleStatus(w http.ResponseWriter, r *http.Request, dc *DockerClient, db *DatabaseClient, pg *PostgresClient, redisHost string, cc *ConfigClient) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -750,7 +828,7 @@ func HandleStatus(w http.ResponseWriter, r *http.Request, dc *DockerClient, db *
 			return
 		}
 		result.running = true
-		containers, err := dc.ListContainers(ctx, false)
+		containers, err := dc.ListContainers(ctx, true)
 		if err != nil {
 			result.err = err.Error()
 			dockerCh <- result
@@ -787,10 +865,30 @@ func HandleStatus(w http.ResponseWriter, r *http.Request, dc *DockerClient, db *
 	postgres := <-postgresCh
 	redis := <-redisCh
 
+	var projects []ProjectStatus
+	if cc != nil && docker.running {
+		projects, _ = cc.ListProjectsWithContainers(docker.containers)
+	}
+	if projects == nil {
+		projects = []ProjectStatus{}
+	}
+
+	tld := dampTLD()
+	reqHost := strings.ToLower(r.Host)
+	if idx := strings.IndexByte(reqHost, ':'); idx >= 0 {
+		reqHost = reqHost[:idx]
+	}
+	dnsActive := strings.HasSuffix(reqHost, "."+tld) || cc.HasHostWildcardDNS(tld)
+	httpsActive := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+
 	status := map[string]interface{}{
 		"docker_running":     docker.running,
+		"tld":                tld,
+		"dns_active":         dnsActive,
+		"https_active":       httpsActive,
 		"containers":         docker.containers,
 		"containers_error":   docker.err,
+		"projects":           projects,
 		"runtime":            docker.summary,
 		"databases":          mysql.names,
 		"databases_error":    mysql.err,

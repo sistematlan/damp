@@ -2,14 +2,11 @@
 # DAMP — Global Reverse Proxy
 # =============================================================
 # Each *.test domain gets automatic HTTPS.
-# To add a project:
-#   1. Add DOMAIN=name.test in .env
-#   2. Add a block here pointing to the container:port
-#   3. Run: damp reload
+# Project blocks live in /etc/caddy/projects.d/*.caddy.
 # =============================================================
 {
     local_certs
-    admin 0.0.0.0:2019
+    admin localhost:2019
 }
 
 # Snippet imported by every project block.
@@ -25,25 +22,16 @@
 }
 
 # ── PHPMyAdmin ──────────────────────────────────────────────
-{$PMA_DOMAIN} {
+{$PMA_DOMAIN:pma.test} {
     import common
     reverse_proxy damp-phpmyadmin:80
 }
 
 # ── Mailpit ─────────────────────────────────────────────────
-{$MAIL_DOMAIN} {
+{$MAIL_DOMAIN:mail.test} {
     import common
     reverse_proxy damp-mailpit:8025
 }
 
-# ╔═══════════════════════════════════════════════════════════╗
-# ║  PROJECTS                                                ║
-# ╚═══════════════════════════════════════════════════════════╝
-# Add your project blocks below. Example:
-#
-# {$MY_PROJECT_DOMAIN} {
-#     reverse_proxy my-project-app:80
-# }
-
-# Import local overrides (optional, gitignored)
+# ── Registered Projects ────────────────────────────────────
 import /etc/caddy/projects.d/*.caddy

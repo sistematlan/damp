@@ -1,7 +1,9 @@
 # Environment (contains local config)
 .env
+core/.env
 
 # Caddy generated certs
+*.crt
 core/caddy/*.crt
 core/caddy/*.key
 core/caddy/*.pem
@@ -15,30 +17,22 @@ core/caddy/projects.d/registry.json
 .DS_Store
 Thumbs.db
 
-# Claude Code
+# AI / Editor metadata
 .claude/
-
-# IDE
+.gemini/
 .idea/
 .vscode/
 *.swp
 *.swo
 
-# Desktop app build artifacts
-app/node_modules/
-app/dist/
-app/src-tauri/target/
-
 # Dashboard build artifacts
 core/dashboard/tmp/
 core/dashboard/dashboard
-
-# SQL dumps and backups
-*.sql.gz
-backups/
-data/
-
-# Compiled binaries
 core/dashboard/damp-dashboard
 core/dashboard/damp-dashboard-linux
 
+# SQL dumps and backups
+*.sql
+*.sql.gz
+backups/
+data/

@@ -33,33 +33,19 @@ func NewConfigClient(dampDir string) *ConfigClient {
 	return &ConfigClient{dampDir: dampDir}
 }
 
-type ProjectInfo struct {
-	Name     string `json:"name"`
-	Path     string `json:"path"`
-	Template string `json:"template"`
-}
-
-func (c *ConfigClient) ListProjects() ([]ProjectInfo, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	home, _ := os.UserHomeDir()
-	registryPath := filepath.Join(home, ".damp", "projects.json")
-
-	if _, err := os.Stat(registryPath); os.IsNotExist(err) {
-		return []ProjectInfo{}, nil
+func (c *ConfigClient) HasHostWildcardDNS(tld string) bool {
+	candidates := []string{
+		"/etc/resolver/" + tld,
+		"/etc/dnsmasq.d/damp.conf",
+		"/opt/homebrew/etc/dnsmasq.d/damp.conf",
+		"/usr/local/etc/dnsmasq.d/damp.conf",
 	}
-
-	data, err := os.ReadFile(registryPath)
-	if err != nil {
-		return nil, err
+	for _, p := range candidates {
+		if fileExists(p) {
+			return true
+		}
 	}
-
-	var projects []ProjectInfo
-	if err := json.Unmarshal(data, &projects); err != nil {
-		return nil, err
-	}
-	return projects, nil
+	return false
 }
 
 func (c *ConfigClient) ListTemplates() ([]TemplateInfo, error) {
@@ -69,23 +55,35 @@ func (c *ConfigClient) ListTemplates() ([]TemplateInfo, error) {
 		return nil, err
 	}
 
+	defaultDescriptions := map[string]string{
+		"frankenphp":  "PHP 8.1–8.4 + FrankenPHP (Laravel, CodeIgniter 4, Symfony)",
+		"node":        "Node.js 22 (Vite, React, Vue, Astro, Next.js, SvelteKit)",
+		"php-fpm":     "PHP 8.1–8.4 + Nginx + FPM (classic production-like stack)",
+		"php-legacy":  "PHP 7.4 + Nginx + FPM (CodeIgniter 3, Laravel 8, legacy apps)",
+		"php-ancient": "PHP 5.6 + Apache mod_rewrite (extreme legacy rescue)",
+		"wordpress":   "WordPress (official image connected to shared MySQL)",
+	}
+
 	var templates []TemplateInfo
 	for _, entry := range entries {
-		if entry.IsDir() {
-			name := entry.Name()
-			desc := name
-
-			// Try to read description from description.txt (B26)
-			descPath := filepath.Join(dir, name, "description.txt")
-			if data, err := os.ReadFile(descPath); err == nil {
-				desc = strings.TrimSpace(string(data))
-			}
-
-			templates = append(templates, TemplateInfo{
-				Name:        name,
-				Description: desc,
-			})
+		if !entry.IsDir() {
+			continue
 		}
+		name := entry.Name()
+		desc := defaultDescriptions[name]
+		if desc == "" {
+			desc = name
+		}
+		descPath := filepath.Join(dir, name, "description.txt")
+		if data, err := os.ReadFile(descPath); err == nil {
+			if trimmed := strings.TrimSpace(string(data)); trimmed != "" {
+				desc = trimmed
+			}
+		}
+		templates = append(templates, TemplateInfo{
+			Name:        name,
+			Description: desc,
+		})
 	}
 	return templates, nil
 }
@@ -103,54 +101,271 @@ func HandleTemplates(w http.ResponseWriter, r *http.Request, cc *ConfigClient) {
 	jsonResponse(w, templates)
 }
 
-// ── Template detection ────────────────────────────────────
+// ── Stack Detection (100% parity with CLI core/bin/damp) ──
 
-// DetectTemplate inspects a directory and returns the best template name.
-// Mirrors the detect_template() logic in the CLI.
 func DetectTemplate(dir string) string {
-	// WordPress
 	if fileExists(filepath.Join(dir, "wp-config.php")) || dirExists(filepath.Join(dir, "wp-content")) {
 		return "wordpress"
 	}
 
-	// Composer-based PHP
 	composerPath := filepath.Join(dir, "composer.json")
 	if fileExists(composerPath) {
-		data, err := os.ReadFile(composerPath)
-		if err == nil {
+		if data, err := os.ReadFile(composerPath); err == nil {
 			content := string(data)
 			if strings.Contains(content, `"laravel/framework"`) ||
 				strings.Contains(content, `"codeigniter4/framework"`) ||
 				strings.Contains(content, `"symfony/`) {
+				phpVer := DetectPHPVersion(dir)
+				if phpVer == "5.6" {
+					return "php-ancient"
+				}
+				if phpVer == "7.4" {
+					return "php-legacy"
+				}
 				return "frankenphp"
 			}
-			// Check PHP version requirement
-			if strings.Contains(content, `"5.`) {
+			phpVer := DetectPHPVersion(dir)
+			if phpVer == "5.6" {
 				return "php-ancient"
 			}
-			if strings.Contains(content, `"7.`) {
+			if phpVer == "7.4" {
 				return "php-legacy"
 			}
 		}
 		return "php-fpm"
 	}
 
-	// Node.js
 	if fileExists(filepath.Join(dir, "package.json")) {
 		return "node"
 	}
 
-	// Any PHP files
-	entries, err := os.ReadDir(dir)
-	if err == nil {
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".php") {
-				return "php-fpm"
+	for _, sub := range []string{dir, filepath.Join(dir, "public"), filepath.Join(dir, "web")} {
+		if entries, err := os.ReadDir(sub); err == nil {
+			for _, e := range entries {
+				if strings.HasSuffix(e.Name(), ".php") {
+					return "php-fpm"
+				}
 			}
 		}
 	}
 
 	return ""
+}
+
+var phpConstraintRe = regexp.MustCompile(`"php"\s*:\s*"([^"]+)"`)
+
+func DetectPHPVersion(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "composer.json"))
+	if err != nil {
+		return "8.4"
+	}
+	m := phpConstraintRe.FindStringSubmatch(string(data))
+	if len(m) < 2 {
+		return "8.4"
+	}
+	req := m[1]
+	switch {
+	case regexp.MustCompile(`5\.[0-9]`).MatchString(req):
+		return "5.6"
+	case regexp.MustCompile(`7\.[0-4]`).MatchString(req):
+		return "7.4"
+	case regexp.MustCompile(`8\.[0-1]`).MatchString(req):
+		return "8.1"
+	case regexp.MustCompile(`8\.[2-3]`).MatchString(req):
+		return "8.3"
+	default:
+		return "8.4"
+	}
+}
+
+func DetectDocumentRoot(dir, ptype string) string {
+	if ptype == "frankenphp" || ptype == "php-fpm" || ptype == "php-legacy" {
+		if fileExists(filepath.Join(dir, "public", "index.php")) {
+			return "public"
+		}
+		if fileExists(filepath.Join(dir, "web", "index.php")) {
+			return "web"
+		}
+		if fileExists(filepath.Join(dir, "index.php")) {
+			return "."
+		}
+		return "public"
+	}
+	return "."
+}
+
+func DetectNodePort(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return "5173"
+	}
+	pkg := string(data)
+	switch {
+	case strings.Contains(pkg, `"vite"`), strings.Contains(pkg, `"@sveltejs/kit"`):
+		return "5173"
+	case strings.Contains(pkg, `"astro"`):
+		return "4321"
+	case strings.Contains(pkg, `"next"`), strings.Contains(pkg, `"nuxt"`), strings.Contains(pkg, `"react-scripts"`):
+		return "3000"
+	case strings.Contains(pkg, `"@angular/cli"`):
+		return "4200"
+	default:
+		return "5173"
+	}
+}
+
+func DetectNodeCommand(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return "npm install && npm run dev -- --host"
+	}
+	pkg := string(data)
+	switch {
+	case strings.Contains(pkg, `"next"`), strings.Contains(pkg, `"nuxt"`):
+		return "npm install && npm run dev"
+	case strings.Contains(pkg, `"react-scripts"`):
+		return "npm install && npm start"
+	case strings.Contains(pkg, `"@angular/cli"`):
+		return "npm install && npm start -- --host 0.0.0.0"
+	default:
+		return "npm install && npm run dev -- --host"
+	}
+}
+
+type FolderInspection struct {
+	Name         string `json:"name"`
+	Domain       string `json:"domain"`
+	Template     string `json:"template"`
+	PHPVersion   string `json:"php_version,omitempty"`
+	DocumentRoot string `json:"document_root,omitempty"`
+	NodePort     string `json:"node_port,omitempty"`
+	Database     string `json:"database"`
+	CreateDB     bool   `json:"create_db"`
+	ProxyTarget  string `json:"proxy_target"`
+	HasDampfile  bool   `json:"has_dampfile"`
+	HasCompose   bool   `json:"has_compose"`
+	IsEmpty      bool   `json:"is_empty"`
+}
+
+func normalizeProjectName(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = regexp.MustCompile(`[^a-z0-9-]+`).ReplaceAllString(s, "-")
+	s = regexp.MustCompile(`-+`).ReplaceAllString(s, "-")
+	return strings.Trim(s, "-")
+}
+
+func InspectFolder(dir, nameHint, templateOverride string) FolderInspection {
+	name := normalizeProjectName(nameHint)
+	if name == "" && dir != "" {
+		name = normalizeProjectName(filepath.Base(dir))
+	}
+	if name == "" {
+		name = "my-project"
+	}
+
+	isEmpty := true
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if e.Name() != ".DS_Store" && e.Name() != ".git" {
+				isEmpty = false
+				break
+			}
+		}
+	}
+
+	tpl := templateOverride
+	if tpl == "" {
+		tpl = DetectTemplate(dir)
+	}
+	if tpl == "" {
+		tpl = "frankenphp"
+	}
+
+	info := FolderInspection{
+		Name:        name,
+		Domain:      name + "." + dampTLD(),
+		Template:    tpl,
+		HasDampfile: fileExists(filepath.Join(dir, "Dampfile")),
+		HasCompose:  fileExists(filepath.Join(dir, "docker-compose.yml")),
+		IsEmpty:     isEmpty,
+	}
+
+	if tpl == "node" {
+		info.NodePort = DetectNodePort(dir)
+		info.CreateDB = false
+		info.Database = ""
+		info.ProxyTarget = fmt.Sprintf("%s:%s", name, info.NodePort)
+	} else {
+		info.CreateDB = true
+		info.Database = strings.ReplaceAll(name, "-", "_") + "_db"
+		if tpl == "php-ancient" {
+			info.PHPVersion = "5.6"
+			info.DocumentRoot = "."
+			info.ProxyTarget = name + ":80"
+		} else if tpl == "php-legacy" {
+			info.PHPVersion = "7.4"
+			info.DocumentRoot = DetectDocumentRoot(dir, tpl)
+			info.ProxyTarget = name + "-nginx:80"
+		} else if tpl == "php-fpm" {
+			info.PHPVersion = DetectPHPVersion(dir)
+			if info.PHPVersion == "5.6" || info.PHPVersion == "7.4" {
+				info.PHPVersion = "8.4"
+			}
+			info.DocumentRoot = DetectDocumentRoot(dir, tpl)
+			info.ProxyTarget = name + "-nginx:80"
+		} else if tpl == "wordpress" {
+			info.ProxyTarget = name + ":80"
+		} else {
+			// frankenphp
+			info.PHPVersion = DetectPHPVersion(dir)
+			if info.PHPVersion == "5.6" || info.PHPVersion == "7.4" {
+				info.PHPVersion = "8.4"
+			}
+			info.DocumentRoot = DetectDocumentRoot(dir, tpl)
+			info.ProxyTarget = name + ":80"
+		}
+	}
+
+	// If an existing docker-compose.yml already defines container_name, honor it
+	if info.HasCompose {
+		if upstream := detectComposeUpstream(filepath.Join(dir, "docker-compose.yml"), name, info.NodePort); upstream != "" {
+			info.ProxyTarget = upstream
+		}
+	}
+
+	return info
+}
+
+func detectComposeUpstream(composePath, projectName, nodePort string) string {
+	data, err := os.ReadFile(composePath)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(string(data), "\n")
+	var containers []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "container_name:") {
+			val := strings.TrimSpace(strings.TrimPrefix(trimmed, "container_name:"))
+			val = strings.Trim(val, `"'`)
+			if val != "" {
+				containers = append(containers, val)
+			}
+		}
+	}
+	port := "80"
+	if nodePort != "" {
+		port = nodePort
+	}
+	for _, c := range containers {
+		if strings.HasSuffix(c, "-nginx") || strings.HasSuffix(c, "-web") {
+			return c + ":80"
+		}
+	}
+	if len(containers) > 0 {
+		return containers[0] + ":" + port
+	}
+	return projectName + ":" + port
 }
 
 func fileExists(path string) bool {
@@ -169,23 +384,448 @@ func HandleDetectTemplate(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "path is required", http.StatusBadRequest)
 		return
 	}
-	template := DetectTemplate(dir)
-	jsonResponse(w, map[string]string{"template": template})
+	nameHint := r.URL.Query().Get("name")
+	tplOverride := r.URL.Query().Get("template")
+	inspection := InspectFolder(dir, nameHint, tplOverride)
+	jsonResponse(w, inspection)
 }
 
-// ── Project creation ──────────────────────────────────────
+// ── File Generators (Dampfile v1.0 standard) ──────────────
+
+func generateDampfileContent(info FolderInspection) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Dampfile v1.0\nversion: \"1.0\"\n\nproject:\n  name: %s\n  domain: %s\n  type: %s\n",
+		info.Name, info.Domain, info.Template)
+
+	if info.PHPVersion != "" {
+		docRoot := info.DocumentRoot
+		if docRoot == "" {
+			docRoot = "public"
+		}
+		fmt.Fprintf(&b, "\nruntime:\n  php_version: %q\n  document_root: %s\n", info.PHPVersion, docRoot)
+	} else if info.Template == "node" && info.NodePort != "" {
+		fmt.Fprintf(&b, "\nruntime:\n  port: %s\n", info.NodePort)
+	}
+
+	if info.CreateDB && info.Database != "" {
+		fmt.Fprintf(&b, "\ndatabase:\n  name: %s\n  create: true\n", info.Database)
+	}
+
+	mem := "512m"
+	cpus := "1.5"
+	if info.Template == "node" {
+		mem = "768m"
+		cpus = "2.0"
+	}
+	fmt.Fprintf(&b, "\nresources:\n  memory: %s\n  cpus: %s\n  pids: 256\n", mem, cpus)
+	return b.String()
+}
+
+func generateComposeContent(info FolderInspection, nodeCmd string) string {
+	p := info.Name
+	db := info.Database
+	if db == "" {
+		db = strings.ReplaceAll(p, "-", "_") + "_db"
+	}
+	labels := fmt.Sprintf("    labels:\n      com.damp.managed: \"true\"\n      com.damp.project: %q\n", p)
+
+	switch info.Template {
+	case "frankenphp":
+		return fmt.Sprintf(`name: %s
+services:
+  app:
+    build: .
+    container_name: %s
+    hostname: %s
+%s    environment:
+      - CI_ENVIRONMENT=development
+      - database.default.hostname=damp-db
+      - database.default.database=%s
+      - database.default.username=root
+      - database.default.password=root
+      - database.default.DBDriver=MySQLi
+      - database.default.port=3306
+    volumes:
+      - ./:/app
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.5
+    pids_limit: 256
+    networks:
+      - damp
+
+networks:
+  damp:
+    external: true
+`, p, p, p, labels, db)
+
+	case "php-fpm", "php-legacy":
+		envExtra := ""
+		if info.Template == "php-fpm" {
+			envExtra = fmt.Sprintf(`      - database.default.hostname=damp-db
+      - database.default.database=%s
+      - database.default.username=root
+      - database.default.password=root
+      - database.default.DBDriver=MySQLi
+      - database.default.port=3306
+`, db)
+		}
+		return fmt.Sprintf(`name: %s
+services:
+  app:
+    build: .
+    container_name: %s
+%s    volumes:
+      - ./:/app
+    environment:
+      - CI_ENVIRONMENT=development
+%s    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.5
+    pids_limit: 256
+    networks:
+      - damp
+
+  web:
+    image: nginx:alpine
+    container_name: %s-nginx
+    hostname: %s
+%s    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./:/app:ro
+    depends_on:
+      - app
+    restart: unless-stopped
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    pids_limit: 128
+    networks:
+      - damp
+
+networks:
+  damp:
+    external: true
+`, p, p, labels, envExtra, p, p, labels)
+
+	case "php-ancient":
+		return fmt.Sprintf(`name: %s
+services:
+  app:
+    build: .
+    container_name: %s
+    hostname: %s
+%s    volumes:
+      - ./:/var/www/html
+    environment:
+      - MYSQL_HOST=damp-db
+      - MYSQL_DATABASE=%s
+      - MYSQL_USER=root
+      - MYSQL_PASSWORD=root
+    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.5
+    pids_limit: 256
+    networks:
+      - damp
+
+networks:
+  damp:
+    external: true
+`, p, p, p, labels, db)
+
+	case "node":
+		if nodeCmd == "" {
+			nodeCmd = "npm install && npm run dev -- --host"
+		}
+		return fmt.Sprintf(`name: %s
+services:
+  app:
+    image: node:22-alpine
+    container_name: %s
+    hostname: %s
+%s    working_dir: /app
+    volumes:
+      - ./:/app
+    command: sh -c %q
+    environment:
+      - NODE_ENV=development
+      - NODE_OPTIONS=--max-old-space-size=512
+    restart: unless-stopped
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 2.0
+    pids_limit: 256
+    networks:
+      - damp
+
+networks:
+  damp:
+    external: true
+`, p, p, p, labels, nodeCmd)
+
+	case "wordpress":
+		return fmt.Sprintf(`name: %s
+services:
+  app:
+    image: wordpress:latest
+    container_name: %s
+    hostname: %s
+%s    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.5
+    pids_limit: 256
+    environment:
+      WORDPRESS_DB_HOST: damp-db
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: root
+      WORDPRESS_DB_NAME: %s
+    volumes:
+      - ./:/var/www/html
+    networks:
+      - damp
+
+networks:
+  damp:
+    external: true
+`, p, p, p, labels, db)
+	}
+	return ""
+}
+
+func generateDockerfileContent(ptype, phpVer string) string {
+	if phpVer == "" {
+		phpVer = "8.4"
+	}
+	switch ptype {
+	case "frankenphp":
+		return fmt.Sprintf(`FROM dunglas/frankenphp:1-php%s
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y \
+    git unzip libzip-dev libicu-dev libpng-dev \
+    libjpeg-dev libfreetype6-dev libonig-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j2 \
+    intl pdo_mysql mysqli zip gd exif opcache mbstring
+
+COPY Caddyfile /etc/caddy/Caddyfile
+
+EXPOSE 80
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]
+`, phpVer)
+
+	case "php-fpm", "php-legacy":
+		composerTag := "latest"
+		if ptype == "php-legacy" {
+			phpVer = "7.4"
+			composerTag = "2.7"
+		}
+		return fmt.Sprintf(`FROM php:%s-fpm-alpine
+
+WORKDIR /app
+
+RUN apk add --no-cache \
+    git unzip icu-dev libzip-dev libpng-dev \
+    libjpeg-turbo-dev freetype-dev oniguruma-dev
+
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j2 \
+    intl pdo_mysql mysqli zip gd exif opcache mbstring
+
+COPY --from=composer:%s /usr/bin/composer /usr/bin/composer
+
+RUN printf '[www]\npm = ondemand\npm.max_children = 5\npm.process_idle_timeout = 10s\npm.max_requests = 500\n' \
+    > /usr/local/etc/php-fpm.d/zz-damp.conf
+
+EXPOSE 9000
+CMD ["php-fpm"]
+`, phpVer, composerTag)
+
+	case "php-ancient":
+		return `FROM php:5.6-apache
+
+WORKDIR /var/www/html
+
+RUN apt-get update && apt-get install -y \
+    libpng-dev libjpeg-dev libfreetype6-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j2 gd mysql mysqli pdo_mysql \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+RUN a2enmod rewrite
+
+EXPOSE 80
+`
+	}
+	return ""
+}
+
+func generateProjectCaddyfile(docRoot string) string {
+	rootPath := "/app"
+	if docRoot != "" && docRoot != "." {
+		rootPath = "/app/" + docRoot
+	}
+	return fmt.Sprintf(`{
+	auto_https off
+	http_port 80
+}
+
+http://:80 {
+	root * %s
+	php_server
+
+	@notStatic {
+		not file
+		not path *.ico *.css *.js *.gif *.jpg *.jpeg *.png *.svg *.woff *.woff2 *.ttf *.eot
+	}
+	rewrite @notStatic /index.php?{query}
+
+	log {
+		output stdout
+		format console
+	}
+}
+`, rootPath)
+}
+
+func generateNginxConf(docRoot string) string {
+	rootPath := "/app"
+	if docRoot != "" && docRoot != "." {
+		rootPath = "/app/" + docRoot
+	}
+	return fmt.Sprintf(`server {
+    listen 80;
+    server_name _;
+    root %s;
+
+    index index.php index.html;
+
+    add_header X-Frame-Options "SAMEORIGIN";
+    add_header X-Content-Type-Options "nosniff";
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        fastcgi_pass app:9000;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        include fastcgi_params;
+        fastcgi_hide_header X-Powered-By;
+    }
+
+    location ~ /\.(?!well-known).* {
+        deny all;
+    }
+}
+`, rootPath)
+}
+
+func patchViteConfigIfNeeded(dir string) {
+	for _, fname := range []string{"vite.config.js", "vite.config.ts", "vite.config.mjs"} {
+		cfgPath := filepath.Join(dir, fname)
+		if !fileExists(cfgPath) {
+			continue
+		}
+		raw, err := os.ReadFile(cfgPath)
+		if err != nil {
+			return
+		}
+		content := string(raw)
+		if strings.Contains(content, "allowedHosts") {
+			return
+		}
+		_ = os.WriteFile(cfgPath+".orig", raw, 0644)
+		serverRe := regexp.MustCompile(`(server\s*:\s*\{)`)
+		if serverRe.MatchString(content) {
+			addition := "$1\n    allowedHosts: true,"
+			if !strings.Contains(content, "host:") {
+				addition = "$1\n    host: '0.0.0.0',\n    allowedHosts: true,"
+			}
+			content = serverRe.ReplaceAllString(content, addition)
+		} else {
+			trimmed := strings.TrimRight(content, " \t\r\n")
+			if strings.HasSuffix(trimmed, "})") {
+				content = trimmed[:len(trimmed)-2] + ",\n  server: {\n    host: '0.0.0.0',\n    allowedHosts: true,\n  },\n})\n"
+			} else if strings.HasSuffix(trimmed, "}") {
+				content = trimmed[:len(trimmed)-1] + "  server: {\n    host: '0.0.0.0',\n    allowedHosts: true,\n  },\n}\n"
+			}
+		}
+		_ = os.WriteFile(cfgPath, []byte(content), 0644)
+		return
+	}
+}
+
+func scaffoldStarterFilesIfEmpty(dir string, info FolderInspection) error {
+	if !info.IsEmpty || info.Template == "wordpress" {
+		return nil
+	}
+	if info.Template == "node" {
+		pkg := fmt.Sprintf(`{
+  "name": %q,
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}
+`, info.Name)
+		viteCfg := "export default {\n  server: {\n    host: '0.0.0.0',\n    allowedHosts: true,\n  },\n}\n"
+		html := fmt.Sprintf("<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>%s</title></head><body style=\"font-family:system-ui;padding:3rem\"><h1>%s is running on DAMP</h1><p>Domain: <code>https://%s</code></p></body></html>\n",
+			info.Name, info.Name, info.Domain)
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pkg), 0644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "vite.config.js"), []byte(viteCfg), 0644); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, "index.html"), []byte(html), 0644)
+	}
+
+	targetDir := dir
+	if info.DocumentRoot != "" && info.DocumentRoot != "." {
+		targetDir = filepath.Join(dir, info.DocumentRoot)
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			return err
+		}
+	}
+	indexPHP := filepath.Join(targetDir, "index.php")
+	if !fileExists(indexPHP) {
+		php := fmt.Sprintf("<?php\necho '<h1>%s is running on DAMP (PHP ' . PHP_VERSION . ')</h1>';\n", info.Name)
+		if err := os.WriteFile(indexPHP, []byte(php), 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ── Project Registry & Lifecycle ──────────────────────────
 
 type CreateProjectRequest struct {
 	Name     string `json:"name"`
 	Template string `json:"template"`
 	Path     string `json:"path"`
+	CreateDB *bool  `json:"create_db,omitempty"`
+	Database string `json:"database,omitempty"`
 }
-
-// ── Project registry (persists project paths) ────────────
 
 type ProjectEntry struct {
 	Name             string `json:"name"`
 	Path             string `json:"path"`
+	Template         string `json:"template,omitempty"`
 	LastStartRequest string `json:"last_start_request,omitempty"`
 }
 
@@ -203,12 +843,15 @@ func (c *ConfigClient) loadRegistry() ([]ProjectEntry, error) {
 	}
 	var entries []ProjectEntry
 	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, fmt.Errorf("decode registry: %w (check for corruption in %s)", err, c.registryPath())
+		return nil, fmt.Errorf("decode registry: %w (check %s)", err, c.registryPath())
 	}
 	return entries, nil
 }
 
 func (c *ConfigClient) saveRegistry(entries []ProjectEntry) error {
+	if err := os.MkdirAll(filepath.Dir(c.registryPath()), 0755); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode registry: %w", err)
@@ -216,7 +859,7 @@ func (c *ConfigClient) saveRegistry(entries []ProjectEntry) error {
 	return os.WriteFile(c.registryPath(), data, 0644)
 }
 
-func (c *ConfigClient) RegisterProject(name, path string) error {
+func (c *ConfigClient) RegisterProject(name, path, template string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -230,13 +873,21 @@ func (c *ConfigClient) RegisterProject(name, path string) error {
 	for i, e := range entries {
 		if e.Name == name {
 			entries[i].Path = path
+			if template != "" {
+				entries[i].Template = template
+			}
 			entries[i].LastStartRequest = now
 			found = true
 			break
 		}
 	}
 	if !found {
-		entries = append(entries, ProjectEntry{Name: name, Path: path, LastStartRequest: now})
+		entries = append(entries, ProjectEntry{
+			Name:             name,
+			Path:             path,
+			Template:         template,
+			LastStartRequest: now,
+		})
 	}
 	return c.saveRegistry(entries)
 }
@@ -290,132 +941,176 @@ func (c *ConfigClient) GetProjectPath(name string) string {
 	return ""
 }
 
+func (c *ConfigClient) ProjectDatabaseName(projectPath, name string) string {
+	if projectPath != "" {
+		if data, err := os.ReadFile(filepath.Join(projectPath, "Dampfile")); err == nil {
+			content := string(data)
+			if !strings.Contains(content, "database:") {
+				return ""
+			}
+			for _, line := range strings.Split(content, "\n") {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "name:") && strings.HasSuffix(trimmed, "_db") {
+					return strings.TrimSpace(strings.TrimPrefix(trimmed, "name:"))
+				}
+			}
+		}
+	}
+	return strings.ReplaceAll(name, "-", "_") + "_db"
+}
+
 type CreateProjectResponse struct {
 	Status   string `json:"status"`
 	Name     string `json:"name"`
 	Domain   string `json:"domain"`
-	Database string `json:"database"`
+	Path     string `json:"path"`
+	Template string `json:"template"`
+	Database string `json:"database,omitempty"`
 	Output   string `json:"output"`
 }
 
-func (c *ConfigClient) CreateProject(name, template, projectPath string, dbClient *DatabaseClient) (*CreateProjectResponse, error) {
-	// 1. Validate template exists
-	templateDir := filepath.Join(c.dampDir, "templates", template)
+func (c *ConfigClient) CreateProject(req CreateProjectRequest, dbClient *DatabaseClient) (*CreateProjectResponse, error) {
+	name := normalizeProjectName(req.Name)
+	if name == "" || !validName.MatchString(name) {
+		return nil, fmt.Errorf("invalid project name")
+	}
+
+	templateDir := filepath.Join(c.dampDir, "templates", req.Template)
 	if _, err := os.Stat(templateDir); os.IsNotExist(err) {
-		return nil, fmt.Errorf("template '%s' not found", template)
+		return nil, fmt.Errorf("template '%s' not found", req.Template)
 	}
 
-	// 2. Create database
-	dbName := strings.ReplaceAll(name, "-", "_") + "_db"
-	if err := dbClient.CreateDatabase(dbName); err != nil {
-		return nil, fmt.Errorf("failed to create database: %w", err)
+	projectPath := strings.TrimSpace(req.Path)
+	if projectPath == "" {
+		// Default workspace folder when creating a fresh project from UI without specifying a path
+		projectPath = filepath.Join(hostHome(), "damp-projects", name)
+	}
+	projectPath = filepath.Clean(projectPath)
+	if !filepath.IsAbs(projectPath) {
+		return nil, fmt.Errorf("path must be absolute (e.g. %s/projects/%s)", hostHome(), name)
+	}
+	if err := os.MkdirAll(projectPath, 0755); err != nil {
+		return nil, fmt.Errorf("cannot create project directory %s: %w", projectPath, err)
+	}
+	if evalPath, err := filepath.EvalSymlinks(projectPath); err == nil {
+		projectPath = evalPath
 	}
 
-	// 3. Generate Caddy config
+	info := InspectFolder(projectPath, name, req.Template)
+	if req.CreateDB != nil {
+		info.CreateDB = *req.CreateDB
+	}
+	if req.Database != "" {
+		info.Database = req.Database
+	} else if info.CreateDB && info.Database == "" {
+		info.Database = strings.ReplaceAll(name, "-", "_") + "_db"
+	}
+	if !info.CreateDB {
+		info.Database = ""
+	}
+
+	// 1. Create MySQL database when requested
+	if info.CreateDB && info.Database != "" && dbClient != nil {
+		if err := dbClient.CreateDatabase(info.Database); err != nil {
+			return nil, fmt.Errorf("failed to create database '%s': %w", info.Database, err)
+		}
+	}
+
+	// 2. Scaffold starter app if directory was completely empty
+	if err := scaffoldStarterFilesIfEmpty(projectPath, info); err != nil {
+		return nil, fmt.Errorf("failed to scaffold starter files: %w", err)
+	}
+
+	// 3. Generate Dampfile & Docker runtime files only if missing (never clobber custom compose/Dockerfile!)
+	if !info.HasDampfile {
+		if err := os.WriteFile(filepath.Join(projectPath, "Dampfile"), []byte(generateDampfileContent(info)), 0644); err != nil {
+			return nil, fmt.Errorf("failed to write Dampfile: %w", err)
+		}
+	}
+
+	if !info.HasCompose {
+		nodeCmd := ""
+		if info.Template == "node" {
+			nodeCmd = DetectNodeCommand(projectPath)
+			patchViteConfigIfNeeded(projectPath)
+		}
+		// Remove residual Laravel compose.yaml if generating DAMP docker-compose.yml
+		_ = os.Remove(filepath.Join(projectPath, "compose.yaml"))
+		if err := os.WriteFile(filepath.Join(projectPath, "docker-compose.yml"), []byte(generateComposeContent(info, nodeCmd)), 0644); err != nil {
+			return nil, fmt.Errorf("failed to write docker-compose.yml: %w", err)
+		}
+	}
+
+	switch info.Template {
+	case "frankenphp":
+		if !fileExists(filepath.Join(projectPath, "Dockerfile")) {
+			_ = os.WriteFile(filepath.Join(projectPath, "Dockerfile"), []byte(generateDockerfileContent(info.Template, info.PHPVersion)), 0644)
+		}
+		if !fileExists(filepath.Join(projectPath, "Caddyfile")) {
+			_ = os.WriteFile(filepath.Join(projectPath, "Caddyfile"), []byte(generateProjectCaddyfile(info.DocumentRoot)), 0644)
+		}
+	case "php-fpm", "php-legacy":
+		if !fileExists(filepath.Join(projectPath, "Dockerfile")) {
+			_ = os.WriteFile(filepath.Join(projectPath, "Dockerfile"), []byte(generateDockerfileContent(info.Template, info.PHPVersion)), 0644)
+		}
+		if !fileExists(filepath.Join(projectPath, "nginx.conf")) {
+			_ = os.WriteFile(filepath.Join(projectPath, "nginx.conf"), []byte(generateNginxConf(info.DocumentRoot)), 0644)
+		}
+	case "php-ancient":
+		if !fileExists(filepath.Join(projectPath, "Dockerfile")) {
+			_ = os.WriteFile(filepath.Join(projectPath, "Dockerfile"), []byte(generateDockerfileContent(info.Template, "5.6")), 0644)
+		}
+	}
+
+	// Re-verify actual upstream container:port from docker-compose.yml on disk
+	proxyTarget := detectComposeUpstream(filepath.Join(projectPath, "docker-compose.yml"), name, info.NodePort)
+	if proxyTarget == "" {
+		proxyTarget = info.ProxyTarget
+	}
+
+	// 4. Write Caddy route with compression snippet
 	caddyDir := filepath.Join(c.dampDir, "caddy", "projects.d")
-	os.MkdirAll(caddyDir, 0755)
-	domain := name + "." + dampTLD()
-
-	// Determine target container based on template
-	// frankenphp, wordpress, node, static use 'app' service
-	// php-fpm, php-legacy, php-ancient use 'web' service (nginx)
-	targetContainer := name + "-app:80"
-	if template == "php-fpm" || template == "php-legacy" || template == "php-ancient" {
-		targetContainer = name + "-web:80"
+	if err := os.MkdirAll(caddyDir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create Caddy projects dir: %w", err)
 	}
-
-	caddyConfig := fmt.Sprintf("%s {\n    reverse_proxy %s\n}\n", domain, targetContainer)
+	caddyConfig := fmt.Sprintf("%s {\n    import common\n    reverse_proxy %s\n}\n", info.Domain, proxyTarget)
 	caddyPath := filepath.Join(caddyDir, name+".caddy")
 	if err := os.WriteFile(caddyPath, []byte(caddyConfig), 0644); err != nil {
 		return nil, fmt.Errorf("failed to write Caddy config: %w", err)
 	}
 
-	// 4. Reload Caddy via admin API (stays inside Docker network)
 	if err := reloadCaddy(c.dampDir); err != nil {
-		// Non-fatal: project config file is already written; Caddy
-		// will pick it up on next restart.
-		fmt.Fprintf(os.Stderr, "caddy reload warning: %v\n", err)
+		log.Printf("caddy reload warning: %v", err)
 	}
 
-	// 5. Best-effort /etc/hosts entry (works on Linux; on macOS/OrbStack
-	//    the bind mount is read-only from the host — DNS is handled by
-	//    the native dnsmasq installed via setup-dns.sh during install).
-	addHostEntry(domain)
+	addHostEntry(info.Domain)
 
-	// 6. If path provided, scaffold + start
-	status := "pending"
-	output := fmt.Sprintf("Project '%s' registered. Run: damp new %s %s", name, template, name)
-
-	if projectPath != "" {
-		// Ensure absolute path and clean it (B14)
-		projectPath = filepath.Clean(projectPath)
-		if !filepath.IsAbs(projectPath) {
-			return nil, fmt.Errorf("path must be absolute (e.g. %s/projects/%s)", hostHome(), name)
-		}
-
-		// Resolve symlinks to prevent escaping (B14)
-		if evalPath, err := filepath.EvalSymlinks(projectPath); err == nil {
-			projectPath = evalPath
-		}
-
-		os.MkdirAll(projectPath, 0755)
-
-		// Copy template files, backing up existing conflicts
-		entries, readErr := os.ReadDir(templateDir)
-		if readErr != nil {
-			return nil, fmt.Errorf("failed to read template dir: %w", readErr)
-		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			dstPath := filepath.Join(projectPath, entry.Name())
-			// Backup existing file if it exists
-			if fileExists(dstPath) {
-				bakPath := dstPath + ".bak"
-				os.Rename(dstPath, bakPath)
-			}
-			srcPath := filepath.Join(templateDir, entry.Name())
-			data, err := os.ReadFile(srcPath)
-			if err != nil {
-				return nil, fmt.Errorf("failed to read template file %s: %w", entry.Name(), err)
-			}
-			content := strings.ReplaceAll(string(data), "PROJECT_NAME", name)
-			if err := os.WriteFile(dstPath, []byte(content), 0644); err != nil {
-				return nil, fmt.Errorf("failed to write %s: %w", dstPath, err)
-			}
-		}
-
-		// Start containers in background — use --project-directory so Docker daemon
-		// resolves volume mounts relative to the host path
-		// This runs asynchronously to avoid blocking the HTTP response
-		go func() {
-			composeCmd := exec.Command("docker", "compose",
-				"--project-directory", projectPath,
-				"up", "-d", "--build")
-			composeCmd.Dir = projectPath
-			composeOut, err := composeCmd.CombinedOutput()
-			if err != nil {
-				log.Printf("Project %s failed to start: %v\nOutput: %s", name, err, string(composeOut))
-			} else {
-				log.Printf("Project %s started successfully", name)
-			}
-		}()
-
-		status = "starting"
-		output = fmt.Sprintf("Project '%s' is starting at https://%s. Wait 30 seconds then click the domain link or refresh the page.", name, domain)
-	}
-
-	if err := c.RegisterProject(name, projectPath); err != nil {
+	if err := c.RegisterProject(name, projectPath, info.Template); err != nil {
 		return nil, fmt.Errorf("failed to register project: %w", err)
 	}
 
+	// 5. Start containers in background
+	go func() {
+		composeCmd := exec.Command("docker", "compose",
+			"--project-directory", projectPath,
+			"up", "-d", "--build", "--remove-orphans")
+		composeCmd.Dir = projectPath
+		composeOut, err := composeCmd.CombinedOutput()
+		if err != nil {
+			log.Printf("Project %s failed to start: %v\nOutput: %s", name, err, string(composeOut))
+		} else {
+			log.Printf("Project %s started successfully at https://%s", name, info.Domain)
+		}
+	}()
+
 	return &CreateProjectResponse{
-		Status:   status,
+		Status:   "starting",
 		Name:     name,
-		Domain:   domain,
-		Database: dbName,
-		Output:   output,
+		Domain:   info.Domain,
+		Path:     projectPath,
+		Template: info.Template,
+		Database: info.Database,
+		Output:   fmt.Sprintf("Project '%s' is building and starting at https://%s (%s).", name, info.Domain, projectPath),
 	}, nil
 }
 
@@ -430,17 +1125,13 @@ func HandleCreateProject(w http.ResponseWriter, r *http.Request, cc *ConfigClien
 		jsonError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
+	req.Name = normalizeProjectName(req.Name)
 	if req.Name == "" || req.Template == "" {
 		jsonError(w, "name and template are required", http.StatusBadRequest)
 		return
 	}
-	// Normalize: lowercase, replace spaces/underscores/special chars with hyphens
-	req.Name = strings.ToLower(req.Name)
-	req.Name = regexp.MustCompile(`[^a-z0-9-]`).ReplaceAllString(req.Name, "-")
-	req.Name = regexp.MustCompile(`-+`).ReplaceAllString(req.Name, "-")
-	req.Name = strings.Trim(req.Name, "-")
 
-	result, err := cc.CreateProject(req.Name, req.Template, req.Path, dbClient)
+	result, err := cc.CreateProject(req, dbClient)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -453,13 +1144,38 @@ func HandleCreateProject(w http.ResponseWriter, r *http.Request, cc *ConfigClien
 type ProjectStatus struct {
 	Name     string `json:"name"`
 	Domain   string `json:"domain"`
-	Template string `json:"template"`
+	Template string `json:"template,omitempty"`
 	Status   string `json:"status"`
 	Path     string `json:"path,omitempty"`
 	Health   string `json:"health"` // "ok", "broken_path", "missing_compose", "unlinked"
 }
 
+func readTemplateFromDampfile(projectPath string) string {
+	if projectPath == "" {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(projectPath, "Dampfile"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "type:") {
+			return strings.TrimSpace(strings.TrimPrefix(trimmed, "type:"))
+		}
+	}
+	return ""
+}
+
 func (c *ConfigClient) ListProjectsFromCaddy(dc *DockerClient) ([]ProjectStatus, error) {
+	var containers []ContainerInfo
+	if dc != nil {
+		containers, _ = dc.GetAllContainers()
+	}
+	return c.ListProjectsWithContainers(containers)
+}
+
+func (c *ConfigClient) ListProjectsWithContainers(containers []ContainerInfo) ([]ProjectStatus, error) {
 	caddyDir := filepath.Join(c.dampDir, "caddy", "projects.d")
 	entries, err := os.ReadDir(caddyDir)
 	if err != nil {
@@ -469,17 +1185,13 @@ func (c *ConfigClient) ListProjectsFromCaddy(dc *DockerClient) ([]ProjectStatus,
 		return nil, err
 	}
 
-	// Load registry
 	registry, _ := c.loadRegistry()
 	registryMap := make(map[string]ProjectEntry)
 	for _, e := range registry {
 		registryMap[e.Name] = e
 	}
 
-	// Get ALL containers (including stopped) for status check
-	containers, _ := dc.GetAllContainers()
-
-	var projects []ProjectStatus
+	projects := []ProjectStatus{}
 	for _, entry := range entries {
 		name := entry.Name()
 		if !strings.HasSuffix(name, ".caddy") || name == "registry.json" {
@@ -489,18 +1201,16 @@ func (c *ConfigClient) ListProjectsFromCaddy(dc *DockerClient) ([]ProjectStatus,
 
 		health := "ok"
 		projectPath := ""
+		tpl := ""
 
-		// Check Registry link
 		if reg, ok := registryMap[projectName]; ok {
 			projectPath = reg.Path
+			tpl = reg.Template
 			if projectPath != "" {
 				if info, err := os.Stat(projectPath); err != nil || !info.IsDir() {
 					health = "broken_path"
-				} else {
-					composePath := filepath.Join(projectPath, "docker-compose.yml")
-					if _, err := os.Stat(composePath); err != nil {
-						health = "missing_compose"
-					}
+				} else if !fileExists(filepath.Join(projectPath, "docker-compose.yml")) {
+					health = "missing_compose"
 				}
 			} else {
 				health = "unlinked"
@@ -509,57 +1219,66 @@ func (c *ConfigClient) ListProjectsFromCaddy(dc *DockerClient) ([]ProjectStatus,
 			health = "unlinked"
 		}
 
-		status := "created"
+		status := "stopped"
+		if health == "unlinked" {
+			status = "created"
+		}
 		hasContainers := false
 		detectedPath := ""
 
-	containerLoop:
-		for _, c := range containers {
-			if c.Name == projectName || strings.HasPrefix(c.Name, projectName+"-") {
-				hasContainers = true
-				if c.HostPath != "" {
-					detectedPath = c.HostPath
+		for _, ctr := range containers {
+			if ctr.IsDamp || !containerMatchesProject(ctr, projectName) {
+				continue
+			}
+			hasContainers = true
+			if ctr.HostPath != "" && detectedPath == "" {
+				detectedPath = ctr.HostPath
+			}
+			switch ctr.State {
+			case "running":
+				status = "running"
+			case "created", "restarting":
+				if status != "running" {
+					status = "starting"
 				}
-
-				switch c.State {
-				case "running":
-					status = "running"
-					break containerLoop
-				case "created", "restarting":
-					if status != "running" {
-						status = "starting"
-					}
-				default:
-					if status != "running" {
-						status = "stopped"
-					}
+			default:
+				if status != "running" && status != "starting" {
+					status = "stopped"
 				}
 			}
 		}
 
-		// Smart Link: If unlinked but we found where it lives, link it!
-		if projectPath == "" && detectedPath != "" {
+		// Smart Link: auto-link if container bind mount reveals project path
+		if projectPath == "" && detectedPath != "" && dirExists(detectedPath) {
 			log.Printf("SmartLink: Auto-linking project %s to %s", projectName, detectedPath)
-			c.RegisterProject(projectName, detectedPath)
+			_ = c.RegisterProject(projectName, detectedPath, tpl)
 			projectPath = detectedPath
-			health = "ok"
+			if fileExists(filepath.Join(projectPath, "docker-compose.yml")) {
+				health = "ok"
+			} else {
+				health = "missing_compose"
+			}
+		}
+
+		if tpl == "" && projectPath != "" {
+			tpl = readTemplateFromDampfile(projectPath)
 		}
 
 		if !hasContainers && health == "ok" {
 			if reg, ok := registryMap[projectName]; ok && reg.LastStartRequest != "" {
-				t, parseErr := time.Parse(time.RFC3339, reg.LastStartRequest)
-				if parseErr == nil && time.Since(t) < 60*time.Second {
+				if t, parseErr := time.Parse(time.RFC3339, reg.LastStartRequest); parseErr == nil && time.Since(t) < 60*time.Second {
 					status = "starting"
 				}
 			}
 		}
 
 		projects = append(projects, ProjectStatus{
-			Name:   projectName,
-			Domain: projectName + "." + dampTLD(),
-			Status: status,
-			Path:   projectPath,
-			Health: health,
+			Name:     projectName,
+			Domain:   projectName + "." + dampTLD(),
+			Template: tpl,
+			Status:   status,
+			Path:     projectPath,
+			Health:   health,
 		})
 	}
 	return projects, nil
@@ -571,8 +1290,17 @@ func (c *ConfigClient) DeleteProject(name string, dc *DockerClient, dbClient *Da
 	dumpPath := ""
 	var lastErr error
 
-	// 1. Stop containers
-	if dc != nil {
+	projectPath := c.GetProjectPath(name)
+	dbName := c.ProjectDatabaseName(projectPath, name)
+
+	// 1. Stop and remove project containers
+	if projectPath != "" && fileExists(filepath.Join(projectPath, "docker-compose.yml")) {
+		cmd := exec.Command("docker", "compose", "--project-directory", projectPath, "down", "--remove-orphans")
+		cmd.Dir = projectPath
+		if out, err := cmd.CombinedOutput(); err != nil {
+			log.Printf("compose down warning for %s: %v (%s)", name, err, string(out))
+		}
+	} else if dc != nil {
 		ctx := context.Background()
 		if _, err := dc.ProjectAction(ctx, name, "stop"); err != nil {
 			lastErr = fmt.Errorf("stop containers: %w", err)
@@ -585,12 +1313,8 @@ func (c *ConfigClient) DeleteProject(name string, dc *DockerClient, dbClient *Da
 		lastErr = fmt.Errorf("remove caddy config: %w", err)
 	}
 
-	// 3. Backup database before dropping
-	dbName := strings.ReplaceAll(name, "-", "_") + "_db"
-	projectPath := c.GetProjectPath(name)
-
-	if dbClient != nil && projectPath != "" {
-		// Check if database exists and has data
+	// 3. Backup database before dropping (only if configured)
+	if dbClient != nil && dbName != "" {
 		dbs, _ := dbClient.ListDatabases()
 		dbExists := false
 		for _, db := range dbs {
@@ -600,33 +1324,30 @@ func (c *ConfigClient) DeleteProject(name string, dc *DockerClient, dbClient *Da
 			}
 		}
 
-		if dbExists {
+		if dbExists && projectPath != "" && dirExists(projectPath) {
 			timestamp := time.Now().Format("20060102_150405")
 			dumpFileName := fmt.Sprintf("%s_db_dump_%s.sql", name, timestamp)
 			dumpPath = filepath.Join(projectPath, dumpFileName)
 
 			if err := dbClient.DumpDatabase(dbName, dumpPath); err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: failed to dump database %s: %v\n", dbName, err)
-				dumpPath = "" // Don't report path if dump failed
+				log.Printf("Warning: failed to dump database %s: %v", dbName, err)
+				dumpPath = ""
 			}
 		}
-	}
 
-	// 4. Drop database (best effort but log errors)
-	if dbClient != nil {
 		if err := dbClient.DropDatabase(dbName); err != nil {
 			lastErr = fmt.Errorf("drop database: %w", err)
 		}
 	}
 
-	// 5. Unregister
+	// 4. Unregister
 	if err := c.UnregisterProject(name); err != nil {
 		lastErr = fmt.Errorf("unregister project: %w", err)
 	}
 
-	// 6. Reload Caddy via admin API
+	// 5. Reload Caddy
 	if err := reloadCaddy(c.dampDir); err != nil {
-		lastErr = fmt.Errorf("caddy reload: %w", err)
+		log.Printf("caddy reload warning after delete: %v", err)
 	}
 
 	return dumpPath, lastErr
@@ -669,46 +1390,43 @@ type DirEntry struct {
 	IsDir bool   `json:"is_dir"`
 }
 
-// reloadCaddy tells Caddy to re-read its Caddyfile via the admin API.
+// reloadCaddy reloads Caddy inside damp-caddy using its locked-down localhost:2019 admin API,
+// avoiding exposing port 2019 across the bridge network.
 func reloadCaddy(dampDir string) error {
-	caddyfilePath := filepath.Join(dampDir, "caddy", "Caddyfile")
-	caddyfile, err := os.ReadFile(caddyfilePath)
-	if err != nil {
-		return fmt.Errorf("read Caddyfile: %w", err)
+	out, err := exec.Command("docker", "exec", "damp-caddy", "caddy", "reload", "--config", "/etc/caddy/Caddyfile").CombinedOutput()
+	if err == nil {
+		return nil
 	}
 
-	// Try internal Docker network first, then localhost (for sidecar mode)
-	urls := []string{"http://damp-caddy:2019/load", "http://localhost:2019/load"}
-	var lastErr error
-	for _, url := range urls {
-		resp, err := http.Post(
-			url,
-			"application/caddyfile",
-			strings.NewReader(string(caddyfile)),
-		)
-		if err == nil {
-			defer resp.Body.Close()
-			if resp.StatusCode < 400 {
-				return nil
-			}
-			body, _ := io.ReadAll(resp.Body)
-			lastErr = fmt.Errorf("caddy reload %s: %s — %s", url, resp.Status, string(body))
-		} else {
-			lastErr = fmt.Errorf("caddy reload %s: %w", url, err)
-		}
+	// Fallback for non-Docker local test mode
+	caddyfilePath := filepath.Join(dampDir, "caddy", "Caddyfile")
+	caddyfile, readErr := os.ReadFile(caddyfilePath)
+	if readErr != nil {
+		return fmt.Errorf("docker exec caddy reload failed (%v: %s) and read Caddyfile failed: %w", err, strings.TrimSpace(string(out)), readErr)
 	}
-	return lastErr
+	resp, postErr := http.Post("http://localhost:2019/load", "application/caddyfile", strings.NewReader(string(caddyfile)))
+	if postErr != nil {
+		return fmt.Errorf("caddy reload failed: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("caddy reload %s: %s", resp.Status, string(body))
+	}
+	return nil
 }
 
-// addHostEntry appends "127.0.0.1  domain" to the hosts file if not already present.
 func addHostEntry(domain string) {
-	// Validate domain to prevent shell injection (B16)
 	if !regexp.MustCompile(`^[a-z0-9.-]+$`).MatchString(domain) {
+		return
+	}
+	// Skip touching /etc/hosts if wildcard DNS is already active
+	tld := dampTLD()
+	if fileExists("/etc/resolver/"+tld) || fileExists("/etc/dnsmasq.d/damp.conf") {
 		return
 	}
 
 	if runtime.GOOS == "windows" {
-		// Use PowerShell with arguments instead of string interpolation to prevent injection (B16)
 		entry := "127.0.0.1 " + domain
 		script := fmt.Sprintf(`
 			$path = "C:\Windows\System32\drivers\etc\hosts"
@@ -722,24 +1440,20 @@ func addHostEntry(domain string) {
 
 	hostsPath := "/etc/hosts"
 	data, err := os.ReadFile(hostsPath)
-	if err != nil {
+	if err != nil || strings.Contains(string(data), domain) {
 		return
 	}
-	if strings.Contains(string(data), domain) {
-		return
-	}
-	entry := fmt.Sprintf("127.0.0.1   %s\n", domain)
 	f, err := os.OpenFile(hostsPath, os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	f.WriteString(entry)
+	_, _ = f.WriteString(fmt.Sprintf("\n127.0.0.1   %s\n", domain))
 }
 
 func dampTLD() string {
-	tld := os.Getenv("DAMP_TLD")
-	if tld == "" {
+	tld := strings.TrimSpace(os.Getenv("DAMP_TLD"))
+	if tld == "" || tld == "local" {
 		return "test"
 	}
 	return tld
@@ -758,11 +1472,15 @@ func HandleHomeDir(w http.ResponseWriter, r *http.Request) {
 	home := hostHome()
 	_, hasMnt := os.Stat("/mnt/c")
 	isWSL := hasMnt == nil
-	startPath := filepath.Dir(home)
-	if isWSL {
+	startPath := home
+	if startPath == "" {
 		startPath = "/"
 	}
-	jsonResponse(w, map[string]string{"home": home, "parent": startPath})
+	parent := filepath.Dir(home)
+	if isWSL {
+		parent = "/"
+	}
+	jsonResponse(w, map[string]string{"home": home, "parent": parent, "start": startPath})
 }
 
 func HandleBrowse(w http.ResponseWriter, r *http.Request) {
@@ -774,25 +1492,23 @@ func HandleBrowse(w http.ResponseWriter, r *http.Request) {
 	home := hostHome()
 	dirPath := r.URL.Query().Get("path")
 
-	// Detect if /mnt exists (WSL2)
 	_, hasMnt := os.Stat("/mnt/c")
 	isWSL := hasMnt == nil
 
 	if dirPath == "" {
 		if isWSL {
-			dirPath = "/" // Show root so user can pick /home or /mnt
+			dirPath = "/"
+		} else if home != "" {
+			dirPath = home
 		} else {
-			dirPath = filepath.Dir(home) // /Users on macOS, /home on Linux
+			dirPath = "/"
 		}
 	}
 
-	// Allowed base paths
 	homeParent := filepath.Dir(home)
 	cleanPath := filepath.Clean(dirPath)
 
-	// Resolve symlinks to detect hidden traversals (B15)
-	resolvedPath, err := filepath.EvalSymlinks(cleanPath)
-	if err == nil {
+	if resolvedPath, err := filepath.EvalSymlinks(cleanPath); err == nil {
 		cleanPath = resolvedPath
 	}
 
@@ -805,20 +1521,15 @@ func HandleBrowse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// If showing root, only show relevant directories
-	var dirs []DirEntry
+	dirs := []DirEntry{}
 	if cleanPath == "/" {
-		for _, name := range []string{"home", "mnt"} {
+		for _, name := range []string{"home", "mnt", "Users"} {
 			if info, err := os.Stat("/" + name); err == nil && info.IsDir() {
 				dirs = append(dirs, DirEntry{Name: name, IsDir: true})
 			}
 		}
-		// Also show /Users on macOS
-		if info, err := os.Stat("/Users"); err == nil && info.IsDir() {
-			dirs = append(dirs, DirEntry{Name: "Users", IsDir: true})
-		}
 	} else {
-		entries, err := os.ReadDir(dirPath)
+		entries, err := os.ReadDir(cleanPath)
 		if err != nil {
 			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -834,7 +1545,7 @@ func HandleBrowse(w http.ResponseWriter, r *http.Request) {
 	}
 
 	jsonResponse(w, map[string]interface{}{
-		"path":    dirPath,
+		"path":    cleanPath,
 		"entries": dirs,
 	})
 }
@@ -858,14 +1569,62 @@ var managedServices = map[string]ServiceDefinition{
 	"dashboard":  {ComposeName: "dashboard", ContainerName: "damp-dashboard", Controllable: false},
 }
 
+func (c *ConfigClient) composeHostDir() string {
+	if v := os.Getenv("DAMP_HOST_DIR"); v != "" {
+		return v
+	}
+	out, err := exec.Command("docker", "inspect", "-f",
+		`{{range .Mounts}}{{if eq .Destination "`+c.dampDir+`"}}{{.Source}}{{end}}{{end}}`,
+		"damp-dashboard").Output()
+	if err != nil {
+		return ""
+	}
+	hostDir := strings.TrimSpace(string(out))
+	if hostDir == "" || hostDir == c.dampDir {
+		return ""
+	}
+	if _, err := os.Stat(hostDir); err != nil {
+		return ""
+	}
+	return hostDir
+}
+
+func (c *ConfigClient) composeProjectName() string {
+	if v := os.Getenv("COMPOSE_PROJECT_NAME"); v != "" {
+		return v
+	}
+	for _, name := range []string{"damp-dashboard", "damp-caddy", "damp-db"} {
+		out, err := exec.Command("docker", "inspect", "-f",
+			`{{index .Config.Labels "com.docker.compose.project"}}`, name).Output()
+		if err == nil {
+			if p := strings.TrimSpace(string(out)); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+func (c *ConfigClient) composeCommand(args ...string) *exec.Cmd {
+	full := []string{"compose"}
+	if dir := c.composeHostDir(); dir != "" {
+		full = append(full, "--project-directory", dir)
+	} else if p := c.composeProjectName(); p != "" {
+		full = append(full, "--project-name", p)
+	}
+	full = append(full, args...)
+	cmd := exec.Command("docker", full...)
+	cmd.Dir = c.dampDir
+	return cmd
+}
+
 func (c *ConfigClient) composeServiceUp(service ServiceDefinition) (string, error) {
-	args := []string{"compose"}
+	args := []string{}
 	if service.Profile != "" {
 		args = append(args, "--profile", service.Profile)
 	}
-	args = append(args, "up", "-d", service.ComposeName)
-	cmd := exec.Command("docker", args...)
-	cmd.Dir = c.dampDir
+	args = append(args, "up", "-d", "--no-recreate", service.ComposeName)
+	cmd := c.composeCommand(args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%s: %s", err, string(out))
@@ -919,8 +1678,7 @@ func HandleServiceAction(w http.ResponseWriter, r *http.Request, cc *ConfigClien
 }
 
 func (c *ConfigClient) EngineUp() (string, error) {
-	cmd := exec.Command("docker", "compose", "up", "-d")
-	cmd.Dir = c.dampDir
+	cmd := c.composeCommand("up", "-d", "--no-recreate")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%s: %s", err, string(out))
@@ -929,9 +1687,8 @@ func (c *ConfigClient) EngineUp() (string, error) {
 }
 
 func (c *ConfigClient) EngineDown() (string, error) {
-	// Keep the dashboard alive: it is the control plane needed to start services again.
-	cmd := exec.Command("docker", "compose", "--profile", "full", "stop", "caddy", "db", "postgres", "redis", "phpmyadmin", "mailpit")
-	cmd.Dir = c.dampDir
+	// Keep the dashboard alive so the user can bring services back up from the UI.
+	cmd := c.composeCommand("--profile", "full", "stop", "caddy", "db", "postgres", "redis", "phpmyadmin", "mailpit")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%s: %s", err, string(out))
@@ -966,15 +1723,13 @@ func HandleEngine(w http.ResponseWriter, r *http.Request, cc *ConfigClient) {
 	jsonResponse(w, map[string]string{"status": "ok", "output": out})
 }
 
-// Shared JSON helpers
-
 func jsonResponse(w http.ResponseWriter, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(data)
+	_ = json.NewEncoder(w).Encode(data)
 }
 
 func jsonError(w http.ResponseWriter, msg string, status int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }

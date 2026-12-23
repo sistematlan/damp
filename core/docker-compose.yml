@@ -3,10 +3,14 @@ services:
   caddy:
     image: caddy:2-alpine
     container_name: damp-caddy
+    labels:
+      com.damp.managed: "true"
+      com.damp.role: "core"
+      com.damp.service: "caddy"
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp" # HTTP/3
+      - "${DAMP_BIND:-127.0.0.1}:80:80"
+      - "${DAMP_BIND:-127.0.0.1}:443:443"
+      - "${DAMP_BIND:-127.0.0.1}:443:443/udp" # HTTP/3
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy/projects.d:/etc/caddy/projects.d:ro
@@ -27,12 +31,16 @@ services:
   db:
     image: mysql:8.4
     container_name: damp-db
+    labels:
+      com.damp.managed: "true"
+      com.damp.role: "core"
+      com.damp.service: "mysql"
     restart: unless-stopped
     environment:
       TZ: ${TZ:-America/Mexico_City}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
     ports:
-      - "${DB_PORT:-3306}:3306"
+      - "${DAMP_BIND:-127.0.0.1}:${DB_PORT:-3306}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./mysql/init-databases.sql:/docker-entrypoint-initdb.d/01-databases.sql:ro
@@ -54,13 +62,17 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: damp-postgres
+    labels:
+      com.damp.managed: "true"
+      com.damp.role: "core"
+      com.damp.service: "postgres"
     restart: unless-stopped
     profiles: [postgres, full]
     environment:
       POSTGRES_USER: root
       POSTGRES_PASSWORD: ${DB_ROOT_PASSWORD:-root}
     ports:
-      - "5432:5432"
+      - "${DAMP_BIND:-127.0.0.1}:${PG_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -79,11 +91,15 @@ services:
   redis:
     image: redis:7-alpine
     container_name: damp-redis
+    labels:
+      com.damp.managed: "true"
+      com.damp.role: "core"
+      com.damp.service: "redis"
     restart: unless-stopped
     profiles: [cache, full]
     command: redis-server --maxmemory ${REDIS_MAXMEMORY:-64mb} --maxmemory-policy allkeys-lru
     ports:
-      - "6379:6379"
+      - "${DAMP_BIND:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     networks:
       - damp
     healthcheck:
@@ -100,6 +116,10 @@ services:
   phpmyadmin:
     image: phpmyadmin:latest
     container_name: damp-phpmyadmin
+    labels:
+      com.damp.managed: "true"
+      com.damp.role: "core"
+      com.damp.service: "phpmyadmin"
     restart: unless-stopped
     profiles: [tools, full]
     environment:
@@ -108,7 +128,7 @@ services:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
       UPLOAD_LIMIT: 512M
     ports:
-      - "${PMA_PORT:-8080}:80"
+      - "${DAMP_BIND:-127.0.0.1}:${PMA_PORT:-8080}:80"
     networks:
       - damp
     depends_on:
@@ -123,11 +143,15 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     container_name: damp-mailpit
+    labels:
+      com.damp.managed: "true"
+      com.damp.role: "core"
+      com.damp.service: "mailpit"
     restart: unless-stopped
     profiles: [mail, full]
     ports:
-      - "${MAIL_HTTP_PORT:-8025}:8025"
-      - "${MAIL_SMTP_PORT:-1025}:1025"
+      - "${DAMP_BIND:-127.0.0.1}:${MAIL_HTTP_PORT:-8025}:8025"
+      - "${DAMP_BIND:-127.0.0.1}:${MAIL_SMTP_PORT:-1025}:1025"
     environment:
       TZ: ${TZ:-America/Mexico_City}
     networks:
@@ -141,9 +165,13 @@ services:
   dashboard:
     build: ./dashboard
     container_name: damp-dashboard
+    labels:
+      com.damp.managed: "true"
+      com.damp.role: "core"
+      com.damp.service: "dashboard"
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${DASHBOARD_PORT:-9200}:9000"
+      - "${DAMP_BIND:-127.0.0.1}:${DASHBOARD_PORT:-9200}:9000"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./:/damp:ro
@@ -153,7 +181,10 @@ services:
     environment:
       DAMP_DIR: /damp
       DASHBOARD_BIND: 0.0.0.0
+      DAMP_BIND: ${DAMP_BIND:-127.0.0.1}
       DAMP_TLD: ${DAMP_TLD:-test}
+      DAMP_DOMAIN: ${DAMP_DOMAIN:-}
+      DAMP_DASHBOARD_TOKEN: ${DAMP_DASHBOARD_TOKEN:-}
       HOST_HOME: ${HOME}
       DB_HOST: damp-db
       DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
