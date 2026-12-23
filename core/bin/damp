@@ -1005,6 +1005,80 @@ EOF
   echo ""
 }
 
+# ── Self-contained update routine (loaded into memory before git pull) ──
+run_damp_update() {
+  echo -e "${GREEN}Updating DAMP...${NC}"
+  cd "$DAMP_ROOT_DIR"
+
+  local old_head
+  old_head="$(git rev-parse HEAD 2>/dev/null || echo "")"
+
+  if ! git pull --ff-only origin main; then
+    echo -e "${RED}✘ Could not fast-forward DAMP repository (local changes or diverged history).${NC}" >&2
+    echo -e "${DIM}  Check 'git -C \"$DAMP_ROOT_DIR\" status' and retry.${NC}" >&2
+    exit 1
+  fi
+
+  local new_head new_version
+  new_head="$(git rev-parse HEAD 2>/dev/null || echo "")"
+  new_version="$(cat "$DAMP_ROOT_DIR/VERSION" 2>/dev/null || echo "latest")"
+
+  # Re-verify .env migrations in case new update rules apply
+  if [ -f "$DAMP_CORE_DIR/.env" ]; then
+    if grep -qE '^[A-Z_]+_PORT=127\.0\.0\.1:' "$DAMP_CORE_DIR/.env" 2>/dev/null; then
+      if [[ "$OSTYPE" == "darwin"* ]]; then
+        sed -i '' -E 's/^([A-Z_]+_PORT)=127\.0\.0\.1:/\1=/' "$DAMP_CORE_DIR/.env"
+      else
+        sed -i -E 's/^([A-Z_]+_PORT)=127\.0\.0\.1:/\1=/' "$DAMP_CORE_DIR/.env"
+      fi
+    fi
+    if grep -qE '^DAMP_TLD=["'\'']?local["'\'']?$' "$DAMP_CORE_DIR/.env" 2>/dev/null; then
+      if [[ "$OSTYPE" == "darwin"* ]]; then
+        sed -i '' 's/^DAMP_TLD=.*/DAMP_TLD=test/' "$DAMP_CORE_DIR/.env"
+      else
+        sed -i 's/^DAMP_TLD=.*/DAMP_TLD=test/' "$DAMP_CORE_DIR/.env"
+      fi
+    fi
+  fi
+
+  if [ -n "$old_head" ] && [ "$old_head" = "$new_head" ]; then
+    echo -e "${GREEN}DAMP is already up to date (v${new_version}).${NC}"
+    exit 0
+  fi
+
+  echo -e "${GREEN}DAMP updated to v${new_version}.${NC}"
+
+  # Compare against the real pre-pull commit (old_head..new_head), not just HEAD~1!
+  local infra_changed=false
+  if [ -z "$old_head" ] || git diff --name-only "$old_head" "$new_head" 2>/dev/null | grep -qE '^core/(dashboard|docker-compose|caddy|\.env\.example)'; then
+    infra_changed=true
+  fi
+
+  if $infra_changed; then
+    echo -e "${DIM}Rebuilding core services & dashboard...${NC}"
+    cd "$DAMP_CORE_DIR"
+
+    # Preserve any optional profiles the user currently has running
+    local profile_args=()
+    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'damp-postgres' && profile_args+=(--profile postgres) || true
+    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'damp-redis'    && profile_args+=(--profile cache)    || true
+    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'damp-pma'      && profile_args+=(--profile tools)    || true
+    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'damp-mail'     && profile_args+=(--profile mail)     || true
+
+    docker compose build dashboard
+    if [ "${#profile_args[@]}" -gt 0 ]; then
+      docker compose "${profile_args[@]}" up -d
+    else
+      docker compose up -d
+    fi
+    docker exec damp-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
+    echo -e "${GREEN}Core services & dashboard updated.${NC}"
+  else
+    echo -e "${DIM}No core container changes detected. Running containers untouched.${NC}"
+  fi
+  exit 0
+}
+
 CALLER_DIR="$(pwd)"
 
 # Always run docker compose from the core directory where docker-compose.yml is
@@ -1165,22 +1239,7 @@ case "${1:-help}" in
 
   # ── Update ───────────────────────────────────────────────────
   update)
-    echo -e "${GREEN}Updating DAMP...${NC}"
-    cd "$DAMP_ROOT_DIR"
-    git pull origin main
-    new_version=$(cat "$DAMP_ROOT_DIR/VERSION" 2>/dev/null || echo "latest")
-    echo -e "${GREEN}DAMP updated to ${new_version}.${NC}"
-
-    # Check if dashboard or compose files changed
-    if git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -qE "(dashboard|docker-compose)"; then
-      echo -e "${DIM}Rebuilding dashboard...${NC}"
-      cd "$DAMP_CORE_DIR"
-      docker compose build dashboard
-      docker compose up -d --force-recreate
-      echo -e "${GREEN}Dashboard rebuilt.${NC}"
-    else
-      echo -e "${DIM}No infrastructure changes. Containers unchanged.${NC}"
-    fi
+    run_damp_update
     ;;
 
   # ── Version ──────────────────────────────────────────────────
