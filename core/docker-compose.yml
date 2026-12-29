@@ -11,6 +11,8 @@ services:
       - "${DAMP_BIND:-127.0.0.1}:80:80"
       - "${DAMP_BIND:-127.0.0.1}:443:443"
       - "${DAMP_BIND:-127.0.0.1}:443:443/udp" # HTTP/3
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy/projects.d:/etc/caddy/projects.d:ro
@@ -21,7 +23,7 @@ services:
       - .env
     networks:
       - damp
-    restart: unless-stopped
+    restart: ${DAMP_RESTART_POLICY:-unless-stopped}
     mem_limit: ${CADDY_MEMORY_LIMIT:-96m}
     memswap_limit: ${CADDY_MEMORY_LIMIT:-96m}
     cpus: ${CADDY_CPU_LIMIT:-0.50}
@@ -35,7 +37,7 @@ services:
       com.damp.managed: "true"
       com.damp.role: "core"
       com.damp.service: "mysql"
-    restart: unless-stopped
+    restart: ${DAMP_RESTART_POLICY:-unless-stopped}
     environment:
       TZ: ${TZ:-America/Mexico_City}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
@@ -66,7 +68,7 @@ services:
       com.damp.managed: "true"
       com.damp.role: "core"
       com.damp.service: "postgres"
-    restart: unless-stopped
+    restart: ${DAMP_RESTART_POLICY:-unless-stopped}
     profiles: [postgres, full]
     environment:
       POSTGRES_USER: root
@@ -95,7 +97,7 @@ services:
       com.damp.managed: "true"
       com.damp.role: "core"
       com.damp.service: "redis"
-    restart: unless-stopped
+    restart: ${DAMP_RESTART_POLICY:-unless-stopped}
     profiles: [cache, full]
     command: redis-server --maxmemory ${REDIS_MAXMEMORY:-64mb} --maxmemory-policy allkeys-lru
     ports:
@@ -120,7 +122,7 @@ services:
       com.damp.managed: "true"
       com.damp.role: "core"
       com.damp.service: "phpmyadmin"
-    restart: unless-stopped
+    restart: ${DAMP_RESTART_POLICY:-unless-stopped}
     profiles: [tools, full]
     environment:
       PMA_HOST: db
@@ -147,7 +149,7 @@ services:
       com.damp.managed: "true"
       com.damp.role: "core"
       com.damp.service: "mailpit"
-    restart: unless-stopped
+    restart: ${DAMP_RESTART_POLICY:-unless-stopped}
     profiles: [mail, full]
     ports:
       - "${DAMP_BIND:-127.0.0.1}:${MAIL_HTTP_PORT:-8025}:8025"
@@ -159,43 +161,6 @@ services:
     mem_limit: ${MAILPIT_MEMORY_LIMIT:-96m}
     memswap_limit: ${MAILPIT_MEMORY_LIMIT:-96m}
     cpus: ${MAILPIT_CPU_LIMIT:-0.50}
-    pids_limit: 128
-
-  # ── Dashboard ────────────────────────────────────────────────
-  dashboard:
-    build: ./dashboard
-    container_name: damp-dashboard
-    labels:
-      com.damp.managed: "true"
-      com.damp.role: "core"
-      com.damp.service: "dashboard"
-    restart: unless-stopped
-    ports:
-      - "${DAMP_BIND:-127.0.0.1}:${DASHBOARD_PORT:-9200}:9000"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./:/damp:ro
-      - ./caddy/projects.d:/damp/caddy/projects.d
-      - /etc/hosts:/etc/hosts
-      - ${HOME}:${HOME}
-    environment:
-      DAMP_DIR: /damp
-      DASHBOARD_BIND: 0.0.0.0
-      DAMP_BIND: ${DAMP_BIND:-127.0.0.1}
-      DAMP_TLD: ${DAMP_TLD:-test}
-      DAMP_DOMAIN: ${DAMP_DOMAIN:-}
-      DAMP_DASHBOARD_TOKEN: ${DAMP_DASHBOARD_TOKEN:-}
-      HOST_HOME: ${HOME}
-      DB_HOST: damp-db
-      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
-    networks:
-      - damp
-    depends_on:
-      db:
-        condition: service_healthy
-    mem_limit: ${DASHBOARD_MEMORY_LIMIT:-128m}
-    memswap_limit: ${DASHBOARD_MEMORY_LIMIT:-128m}
-    cpus: ${DASHBOARD_CPU_LIMIT:-1.00}
     pids_limit: 128
 
 networks:

@@ -35,8 +35,8 @@ step() {
 
 # ── Header ─────────────────────────────────────────────
 echo ""
-echo -e "${BOLD}  DAMP Installer${NC} ${DIM}v$(cat "$DAMP_ROOT/VERSION" 2>/dev/null || echo "0.9.0")${NC}"
-echo -e "  ${DIM}Dockerized Auto-SSL Modern Platform${NC}"
+echo -e "${BOLD}  DAMP Installer${NC} ${DIM}v$(cat "$DAMP_ROOT/VERSION" 2>/dev/null || echo "1.0.0")${NC}"
+echo -e "  ${DIM}Hybrid Zero-Docker Native + Optional Container Web Stack${NC}"
 echo "  ────────────────────────────────────────"
 
 # ── Detect OS ──────────────────────────────────────────
@@ -47,65 +47,16 @@ elif [[ "$OSTYPE" == "linux"* ]]; then
   OS="linux"
 fi
 
-# ── 1. Check Docker ───────────────────────────────────
-step "Checking Docker..."
+# ── 1. Check Native Engine & Optional Docker ──────────
+step "Checking runtimes (Docker is now optional!)..."
 
-if ! command -v docker &>/dev/null; then
-  echo -e "${RED}  Docker not found.${NC}"
-  echo ""
-  if [ "$OS" = "macos" ]; then
-    echo -e "  ${BOLD}Recommended:${NC} Install OrbStack (lightweight, fast)"
-    echo -e "  ${DIM}→ https://orbstack.dev${NC}"
-    echo ""
-    echo -e "  ${DIM}Alternative: Docker Desktop${NC}"
-    echo -e "  ${DIM}→ https://docker.com/products/docker-desktop${NC}"
-  elif [ "$OS" = "linux" ]; then
-    if grep -qi microsoft /proc/version 2>/dev/null; then
-      echo -e "  ${BOLD}WSL2 detected.${NC} Install Docker Desktop for Windows:"
-      echo -e "  ${DIM}→ https://docker.com/products/docker-desktop${NC}"
-      echo -e "  ${DIM}Enable WSL2 integration in Docker Desktop settings.${NC}"
-    else
-      echo -e "  Install Docker Engine:"
-      echo -e "  ${DIM}→ https://docs.docker.com/engine/install/${NC}"
-    fi
-  fi
-  echo ""
-  echo -e "  Run ${BOLD}./install.sh${NC} again after installing Docker."
-  exit 1
+if command -v docker &>/dev/null && docker info &>/dev/null; then
+  echo -e "${GREEN}  Optional Docker runtime detected (running).${NC}"
+elif command -v docker &>/dev/null; then
+  echo -e "${DIM}  Optional Docker installed (parked — 0 MB VM RAM).${NC}"
+else
+  echo -e "${DIM}  No Docker installed — DAMP v1.0 runs 100% natively without Docker.${NC}"
 fi
-
-if ! docker info &>/dev/null; then
-  echo -e "${YELLOW}  Docker is installed but not running.${NC}"
-  if [ "$OS" = "macos" ]; then
-    if [ -d "/Applications/OrbStack.app" ]; then
-      echo -e "  ${DIM}Starting OrbStack...${NC}"
-      open -a OrbStack
-    elif [ -d "/Applications/Docker.app" ]; then
-      echo -e "  ${DIM}Starting Docker Desktop...${NC}"
-      open -a Docker
-    fi
-  elif [ "$OS" = "linux" ]; then
-    if command -v systemctl &>/dev/null; then
-      echo -e "  ${DIM}Trying to start Docker service...${NC}"
-      sudo systemctl start docker 2>/dev/null || true
-    fi
-  fi
-  echo -e "  ${DIM}Waiting for Docker to be ready...${NC}"
-  for _ in $(seq 1 30); do
-    docker info &>/dev/null && break
-    sleep 2
-  done
-  if ! docker info &>/dev/null; then
-    echo -e "${RED}  Docker did not start. Please start it manually and re-run ./install.sh${NC}"
-    exit 1
-  fi
-fi
-
-DOCKER_RUNTIME="Docker"
-if docker info 2>/dev/null | grep -qi "orbstack"; then
-  DOCKER_RUNTIME="OrbStack"
-fi
-echo -e "${GREEN}  $DOCKER_RUNTIME is running.${NC}"
 
 # ── 2. Setup .env ─────────────────────────────────────
 step "Setting up configuration..."
@@ -147,23 +98,31 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   fi
 fi
 
-# ── 3. Start services ────────────────────────────────
-step "Starting DAMP services..."
-echo -e "${DIM}  Pulling images and starting minimal core (Caddy, MySQL, Dashboard)...${NC}"
-docker compose up -d 2>&1 | grep -E "Started|Running|Created|Pulling|Built" | sed 's/^/  /' || true
-
-# ── 4. Wait for MySQL ────────────────────────────────
-step "Waiting for database..."
-
-echo -n "  MySQL:      "
-for _ in $(seq 1 30); do
-  if docker exec -e "MYSQL_PWD=${DB_ROOT_PASSWORD:-root}" damp-db mysqladmin ping -h localhost -uroot &>/dev/null 2>&1; then
-    echo -e "${GREEN}ready${NC}"
-    break
+# ── 3. Build Host Engine & Ensure Native Web Runtime ──
+step "Building DAMP Control Panel & Native Engine..."
+if command -v go &>/dev/null && [ -f "$DAMP_ROOT/go.mod" ]; then
+  (cd "$DAMP_ROOT" && CGO_ENABLED=0 go build -ldflags="-s -w" -o "$DAMP_ROOT/bin/damp" .)
+  echo -e "${GREEN}  Built bin/damp.${NC}"
+  if [ "$OS" = "macos" ] && [ -f "$DAMP_ROOT/scripts/bundle-macos-app.sh" ] && command -v clang &>/dev/null; then
+    bash "$DAMP_ROOT/scripts/bundle-macos-app.sh" --install || true
   fi
-  echo -n "."
-  sleep 2
-done
+fi
+
+if [ -x "$DAMP_ROOT/bin/damp" ]; then
+  if ! command -v frankenphp &>/dev/null && [ ! -x "$HOME/.damp/runtimes/bin/frankenphp" ]; then
+    echo -e "${DIM}  Downloading standalone FrankenPHP (Caddy Auto-SSL + PHP 8.4)...${NC}"
+    "$DAMP_ROOT/bin/damp" runtime install frankenphp || true
+  fi
+  "$DAMP_ROOT/bin/damp" up || true
+fi
+
+# ── 4. Check Native MySQL Hint ────────────────────────
+step "Checking database runtime..."
+if command -v mysqld &>/dev/null || [ -x /opt/homebrew/opt/mysql@8.4/bin/mysqld ] || [ -x /usr/local/opt/mysql@8.4/bin/mysqld ]; then
+  echo -e "${GREEN}  Native Host MySQL detected.${NC}"
+else
+  echo -e "${YELLOW}  Tip: install native MySQL ('brew install mysql@8.4') to run databases with 0 MB Docker VM RAM.${NC}"
+fi
 
 # ── 5. Privilege check for SSL, DNS & PATH ───────────
 echo ""

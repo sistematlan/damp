@@ -17,6 +17,12 @@ DAMP_CORE_DIR="$(cd "$BIN_DIR/.." && pwd)"
 DAMP_ROOT_DIR="$(cd "$DAMP_CORE_DIR/.." && pwd)"
 DAMP_VERSION="$(cat "$DAMP_ROOT_DIR/VERSION" 2>/dev/null || echo "unknown")"
 
+# Delegate to the native Go Host Engine (`bin/damp`) whenever compiled (except `update`,
+# which runs from memory here so git pull + go build can safely overwrite `bin/damp`).
+if [ -x "$DAMP_ROOT_DIR/bin/damp" ] && [ "${1:-}" != "update" ]; then
+  exec "$DAMP_ROOT_DIR/bin/damp" "$@"
+fi
+
 GREEN="\033[0;32m"
 YELLOW="\033[0;33m"
 RED="\033[0;31m"
@@ -1048,34 +1054,22 @@ run_damp_update() {
 
   echo -e "${GREEN}DAMP updated to v${new_version}.${NC}"
 
-  # Compare against the real pre-pull commit (old_head..new_head), not just HEAD~1!
-  local infra_changed=false
-  if [ -z "$old_head" ] || git diff --name-only "$old_head" "$new_head" 2>/dev/null | grep -qE '^core/(dashboard|docker-compose|caddy|\.env\.example)'; then
-    infra_changed=true
-  fi
-
-  if $infra_changed; then
-    echo -e "${DIM}Rebuilding core services & dashboard...${NC}"
-    cd "$DAMP_CORE_DIR"
-
-    # Preserve any optional profiles the user currently has running
-    local profile_args=()
-    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'damp-postgres' && profile_args+=(--profile postgres) || true
-    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'damp-redis'    && profile_args+=(--profile cache)    || true
-    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'damp-pma'      && profile_args+=(--profile tools)    || true
-    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'damp-mail'     && profile_args+=(--profile mail)     || true
-
-    docker compose build dashboard
-    if [ "${#profile_args[@]}" -gt 0 ]; then
-      docker compose "${profile_args[@]}" up -d
-    else
-      docker compose up -d
+  if command -v go >/dev/null 2>&1 && [ -f "$DAMP_ROOT_DIR/go.mod" ]; then
+    echo -e "${DIM}Building DAMP v${new_version} Control Panel (bin/damp)...${NC}"
+    (cd "$DAMP_ROOT_DIR" && CGO_ENABLED=0 go build -ldflags="-s -w" -o "$DAMP_ROOT_DIR/bin/damp" .)
+    "$DAMP_ROOT_DIR/bin/damp" stop-gui >/dev/null 2>&1 || true
+    if [[ "$OSTYPE" == "darwin"* ]] && [ -f "$DAMP_ROOT_DIR/scripts/bundle-macos-app.sh" ] && command -v clang >/dev/null 2>&1; then
+      echo -e "${DIM}Building & installing DAMP.app into ~/Applications...${NC}"
+      bash "$DAMP_ROOT_DIR/scripts/bundle-macos-app.sh" --install || true
     fi
-    docker exec damp-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
-    echo -e "${GREEN}Core services & dashboard updated.${NC}"
-  else
-    echo -e "${DIM}No core container changes detected. Running containers untouched.${NC}"
   fi
+
+  docker rm -f damp-dashboard >/dev/null 2>&1 || true
+
+  echo ""
+  echo -e "${GREEN}✔ DAMP v${new_version} ready (Hybrid Zero-Docker Native + Optional Docker).${NC}"
+  echo -e "  • Coming from Docker v0.8/v0.9? Run: ${BOLD}damp migrate${NC}"
+  echo -e "  • Open Control Panel:                ${BOLD}damp${NC} (or open ${BOLD}~/Applications/DAMP.app${NC})"
   exit 0
 }
 

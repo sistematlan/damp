@@ -25,6 +25,10 @@ Thumbs.db
 *.swp
 *.swo
 
+# Binary output
+bin/
+dist/
+
 # Dashboard build artifacts
 core/dashboard/tmp/
 core/dashboard/dashboard

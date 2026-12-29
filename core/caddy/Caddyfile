@@ -15,20 +15,20 @@
     encode zstd gzip
 }
 
-# ── Dashboard ──────────────────────────────────────────────
-{$DAMP_DOMAIN:damp.test} {
+# ── Dashboard (Host Control Plane) ─────────────────────────
+{$DAMP_DOMAIN:damp.test}, damp.localhost {
     import common
-    reverse_proxy damp-dashboard:9000
+    reverse_proxy host.docker.internal:{$DASHBOARD_PORT:9200}
 }
 
 # ── PHPMyAdmin ──────────────────────────────────────────────
-{$PMA_DOMAIN:pma.test} {
+{$PMA_DOMAIN:pma.test}, pma.localhost {
     import common
     reverse_proxy damp-phpmyadmin:80
 }
 
 # ── Mailpit ─────────────────────────────────────────────────
-{$MAIL_DOMAIN:mail.test} {
+{$MAIL_DOMAIN:mail.test}, mail.localhost {
     import common
     reverse_proxy damp-mailpit:8025
 }

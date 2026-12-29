@@ -10,6 +10,31 @@ at `1.0.0`, breaking changes will be reserved for major bumps.
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-12-29
+
+### Added
+- **Hybrid Zero-Docker Native Engine**: Runs FrankenPHP/Caddy Auto-SSL, shared `ondemand` PHP-FPM pools (7.4–8.4), Native Node/Vite dev servers, Native Host MySQL/PostgreSQL/Redis (`brew services` / `systemctl`), and Native Mailpit directly on the host with **0 MB Linux VM overhead**, while keeping per-project Docker container execution (`⚡ native` ⇄ `🐳 docker`) 1 click away.
+- **Native Desktop Edition (`DAMP Desktop`) & Standalone CLI (`damp` Lite)**:
+  - macOS `DAMP.app` (~8 MB native Cocoa `WKWebView` + Menubar status icon, zero Electron).
+  - Windows `DAMP-Desktop.exe` (~9 MB native Win32 System Tray + Edge `WebView2`).
+  - `damp` single static Go binary (`CGO_ENABLED=0`) with embedded core assets and web Control Panel.
+- **1-Click Standalone Runtime Downloader (`damp runtime install`)**: Downloads static binaries for `frankenphp`, `caddy`, `mailpit`, and `php@8.4..7.4` into `~/.damp/runtimes/` without root privileges.
+- **3-Tier Hardware-Adaptive Engine & `⚡ Eco / Meet` Mode**: Detects host RAM/CPUs to auto-apply `Eco` (≤ 10 GiB), `Balanced` (11–24 GiB), or `Performance` (≥ 25 GiB) budgets, plus 1-click `⚡ Eco / Meet` parking for video calls.
+- **MAMP Non-Invasive Project Mode**: Adopts existing PHP/Laravel/CodeIgniter 4/WordPress/Node folders without writing `Dockerfile` or `docker-compose.yml` into user git repositories (`~/.damp/projects/<name>/`, with optional `damp eject`).
+- **Dual Zero-Sudo Domains**: Serves both `https://<app>.localhost` (RFC 6761 zero-sudo) and `https://<app>.test`, with unprivileged `:8480`/`:8443` binding and optional 1-time `pf` loopback `80/443` forwarding in `damp trust`.
+- **Zero-Loss v0.9 → v1.0 Migration Assistant (`damp migrate`)**: Rescues all MySQL databases from Docker `damp-db` into `~/.damp/backups/`, imports them into Native Host MySQL without port `:3306` collisions, retires obsolete containers with `--restart=no`, and optionally prunes legacy project images.
+- **Control Panel UX Overhaul**: Persistent Sonner-style toast stack, in-flight pending state tracking across SSE `hybrid-state` updates, explicit per-project activation, `★` favorites, instant search & segmented filter tabs, 1-click orphan route cleanup, and native SQL export to `~/Downloads` with Finder/Explorer reveal.
+
+### Changed
+- Retired the containerized `damp-dashboard` service from `core/docker-compose.yml` in favor of the unified host-native Control Panel server (`127.0.0.1:9200`).
+- `install.sh` and `damp update` no longer require Docker to be installed or running.
+
+### Fixed
+- Added `skip_install_trust` to native Caddyfile generation so first-boot PKI setup never triggers interactive `sudo` prompts in background GUI sessions.
+- Eliminated zombie child processes and silent daemon startup failures by reaping child processes and surfacing recent `~/.damp/logs/<id>.log` output on early exit.
+- Injected native loopback overrides (`DB_HOST=127.0.0.1`, `database.default.hostname=127.0.0.1`, `REDIS_HOST=127.0.0.1`, `MAIL_HOST=127.0.0.1`) and `/etc/hosts` aliases so existing `.env` files referencing `damp-db` work natively without edits.
+- Cached runtime discovery and offline Docker socket checks, reducing UI/API latency when Docker is stopped from ~1.7s to <15ms.
+
 ## [0.8.0] — 2026-08-12
 
 ### Added
