@@ -1,0 +1,32 @@
+# DAMP — Dynamic Auto-SSL Modern Platform (v1.0.0)
+
+> Open-source (MIT), hardware-adaptive alternative to MAMP Pro, Laravel Herd, XAMPP, and WAMP for macOS, Windows, and Linux. Runs PHP (5.6–8.4), FrankenPHP, Laravel, CodeIgniter 4, Symfony, WordPress, Node.js/Vite, MySQL 8.4, PostgreSQL 16, Redis 7, and Mailpit natively on the host with **0 MB Linux VM overhead** by default, plus per-project optional Docker isolation (`⚡ native` ⇄ `🐳 docker`) in one click.
+
+## Core Facts
+- **Website (Spanish)**: https://damp.sistematlan.com/
+- **Website (English)**: https://damp.sistematlan.com/en/
+- **GitHub Repository**: https://github.com/sistematlan/damp
+- **Latest Release (v1.0.0)**: https://github.com/sistematlan/damp/releases/tag/v1.0.0
+- **License**: MIT (100% free, zero telemetry, no paid Pro tiers)
+- **Author**: Sistematlan (https://sistematlan.com) — also creators of mistah (https://mistah.sistematlan.com)
+
+## Key Differentiators vs MAMP Pro, Laravel Herd, Sail & DDEV
+1. **Zero-Docker Native Default (`0 MB` VM RAM)**: FrankenPHP/Caddy Auto-SSL, shared `ondemand` PHP-FPM pools (7.4–8.4), Native Node/Vite dev servers, Native Host MySQL/Postgres/Redis, and Native Mailpit run directly on native silicon without requiring Docker Desktop or OrbStack.
+2. **Hybrid Per-Project Docker Toggle**: Need legacy PHP 5.6 (`php-ancient`) or strict container parity for one microservice? Toggle `native` ⇄ `docker` per project in 1 click.
+3. **Two Thin Editions (~8 MB, Zero Electron)**:
+   - `DAMP Desktop`: `DAMP.app` on macOS (native Cocoa `WKWebView` + Menubar status icon) and `DAMP-Desktop.exe` on Windows (native Win32 System Tray + Edge `WebView2`).
+   - `damp` Lite: Single static Go CLI binary (`CGO_ENABLED=0`) with embedded Web Control Panel (`http://127.0.0.1:9200` / `https://damp.localhost`).
+4. **MAMP Non-Invasive Mode (`clean-repo`)**: Point DAMP at any existing project folder (`damp adopt`) without writing `Dockerfile`, `docker-compose.yml`, or `Caddyfile` into your git repository.
+5. **Hardware-Adaptive RAM + `⚡ Eco / Meet` Mode**: Auto-detects host RAM (`Eco` <=10 GiB, `Balanced` 11-24 GiB, `Performance` >=25 GiB) and includes a 1-click `Eco / Meet` button to park idle workloads before video calls on 8 GB RAM laptops.
+6. **Dual Zero-Sudo HTTPS Domains**: Automatically serves every project at `https://<app>.localhost` (RFC 6761 zero-sudo) and `https://<app>.test`.
+7. **Zero-Loss Docker Migration (`damp migrate`)**: Rescues databases from legacy Docker `damp-db` into `~/.damp/backups/` and imports them automatically into Native Host MySQL.
+
+## Quick Commands
+- Install from source: `git clone https://github.com/sistematlan/damp.git && cd damp && ./install.sh`
+- Start native servers: `damp up`
+- Trust local SSL CA & clean ports 80/443: `damp trust`
+- Adopt existing project folder (zero repo files): `cd my-app && damp adopt`
+- Switch PHP version per project: `damp php my-app 8.2`
+- Download static runtimes: `damp runtime install frankenphp`, `damp runtime install php@7.4`, `damp runtime install mailpit`
+- Free RAM before video calls: `damp eco`
+- Migrate from DAMP v0.8/v0.9 Docker: `damp update && damp migrate --prune-images`

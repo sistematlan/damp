@@ -3,9 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DAMP — Open-Source MAMP &amp; Laravel Herd Alternative | Low-RAM Docker Local Dev with Auto-SSL</title>
-    <meta name="description" content="Free MIT open-source local development environment for macOS, Linux, and WSL2. Automatic *.test HTTPS via Caddy, FrankenPHP, PHP 5.6 to 8.4, Node.js 22, shared low-memory MySQL 8.4, PostgreSQL 16, Redis 7, and Mailpit with strict RAM budgets." />
-    <meta name="theme-color" content="#0a0a0f" />
+    <title>DAMP v1.0 — Open-Source MAMP Pro &amp; Laravel Herd Alternative | Zero-Docker Native + Auto-SSL</title>
+    <meta name="description" content="Free MIT open-source local web development stack for macOS, Windows, and Linux. Run FrankenPHP, PHP 5.6 to 8.4, Laravel, CodeIgniter 4, WordPress, Node.js 22, and MySQL 8.4 natively with 0 MB VM overhead — or toggle Docker isolation per project in 1 click. Includes ~8 MB native desktop app (zero Electron), *.localhost &amp; *.test Auto-SSL, and Eco / Meet Mode." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="theme-color" content="#09090b" />
 
     <!-- Canonical & Internationalization -->
     <link rel="canonical" href="https://damp.sistematlan.com/en/" />
@@ -16,21 +17,23 @@
     <!-- Favicons -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/favicon.png" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://damp.sistematlan.com/en/" />
-    <meta property="og:title" content="DAMP — Open-Source MAMP &amp; Laravel Herd Alternative (Built for Low RAM)" />
-    <meta property="og:description" content="One command for FrankenPHP, PHP 5.6–8.4, Node.js 22, shared MySQL, PostgreSQL, Redis, and Mailpit with automatic *.test HTTPS and strict RAM caps." />
+    <meta property="og:title" content="DAMP v1.0 — Open-Source MAMP Pro &amp; Laravel Herd Alternative (0 MB VM)" />
+    <meta property="og:description" content="Run PHP 5.6–8.4, FrankenPHP, Node.js 22, and Native MySQL without Docker — or toggle Docker isolation per project in 1 click. ~8 MB native desktop app, *.localhost &amp; *.test HTTPS, and Eco / Meet Mode." />
     <meta property="og:image" content="https://damp.sistematlan.com/assets/mascota-Q4VFY6J4.png" />
+    <meta property="og:image:alt" content="DAMP v1.0 — Hybrid Zero-Docker Native and Optional Container Local Dev Stack" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="es_MX" />
     <meta property="og:site_name" content="DAMP by Sistematlan" />
 
     <!-- Twitter / X -->
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="DAMP — Open-Source MAMP, XAMPP &amp; Laravel Herd Alternative" />
-    <meta name="twitter:description" content="Automatic local HTTPS (*.test), shared low-memory databases, and a real-time Go web dashboard. MIT licensed, zero telemetry." />
+    <meta name="twitter:title" content="DAMP v1.0 — Open-Source MAMP Pro &amp; Laravel Herd Alternative" />
+    <meta name="twitter:description" content="Hybrid Zero-Docker Native Engine (0 MB VM) + per-project optional Docker. ~8 MB native macOS &amp; Windows app, Auto-SSL, and Eco Mode for 8 GB laptops." />
     <meta name="twitter:image" content="https://damp.sistematlan.com/assets/mascota-Q4VFY6J4.png" />
 
     <!-- Structured Data (JSON-LD) -->
@@ -39,21 +42,54 @@
       "@context": "https://schema.org",
       "@graph": [
         {
-          "@type": "SoftwareApplication",
-          "name": "DAMP",
-          "alternateName": "Dockerized Auto-SSL Modern Platform",
+          "@type": "Organization",
+          "@id": "https://sistematlan.com/#organization",
+          "name": "Sistematlan",
+          "url": "https://sistematlan.com",
+          "sameAs": [
+            "https://github.com/sistematlan",
+            "https://mistah.sistematlan.com/en/"
+          ]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://damp.sistematlan.com/en/#website",
           "url": "https://damp.sistematlan.com/en/",
-          "downloadUrl": "https://github.com/sistematlan/damp",
-          "softwareVersion": "0.9.0",
+          "name": "DAMP — Dynamic Auto-SSL Modern Platform",
+          "inLanguage": "en",
+          "publisher": {
+            "@id": "https://sistematlan.com/#organization"
+          }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "@id": "https://damp.sistematlan.com/en/#software",
+          "name": "DAMP",
+          "alternateName": "Dynamic Auto-SSL Modern Platform",
+          "url": "https://damp.sistematlan.com/en/",
+          "downloadUrl": "https://github.com/sistematlan/damp/releases/tag/v1.0.0",
+          "installUrl": "https://github.com/sistematlan/damp/releases/latest",
+          "releaseNotes": "https://github.com/sistematlan/damp/releases/tag/v1.0.0",
+          "softwareVersion": "1.0.0",
+          "dateModified": "2026-12-29",
+          "fileSize": "8.1 MB",
           "applicationCategory": "DeveloperApplication",
-          "operatingSystem": "macOS, Linux, Windows (WSL2)",
+          "applicationSubCategory": "Local Web Development Environment",
+          "operatingSystem": "macOS 12+, Windows 10/11, Linux",
           "license": "https://opensource.org/licenses/MIT",
           "isAccessibleForFree": true,
-          "description": "Open-source Docker-based replacement for MAMP, XAMPP, WAMP, and Laravel Herd featuring automatic *.test HTTPS, shared low-memory MySQL 8.4, PostgreSQL 16, Redis 7, Mailpit, FrankenPHP (PHP 5.6 to 8.4), Node.js, and hard RAM budgets.",
+          "inLanguage": ["en", "es"],
+          "description": "Open-source MAMP Pro, Laravel Herd, XAMPP, and WAMP alternative featuring a Hybrid Zero-Docker Native Engine (0 MB Linux VM overhead) plus per-project optional Docker isolation. Runs FrankenPHP, PHP 5.6 to 8.4, Node.js 22, MySQL 8.4, PostgreSQL 16, Redis 7, and Mailpit with automatic *.localhost and *.test HTTPS and hardware-adaptive RAM management.",
+          "featureList": [
+            "Zero-Docker Native Engine (0 MB Linux VM overhead) powered by FrankenPHP and Caddy Auto-SSL",
+            "1-click per-project Docker container toggle (including legacy PHP 5.6 rescue)",
+            "Native Desktop GUI for macOS (Cocoa WKWebView + Menubar, 8 MB) and Windows (System Tray + WebView2, 9 MB) with zero Electron",
+            "MAMP Non-Invasive Mode: zero Dockerfiles or config clutter added to your Git repository",
+            "3-Tier Hardware-Adaptive RAM Engine (Eco, Balanced, Performance) + 1-click Eco / Meet Mode",
+            "Dual zero-sudo HTTPS domains (*.localhost and *.test) and automated v0.9 Docker database migration (damp migrate)"
+          ],
           "author": {
-            "@type": "Organization",
-            "name": "Sistematlan",
-            "url": "https://sistematlan.com"
+            "@id": "https://sistematlan.com/#organization"
           },
           "offers": {
             "@type": "Offer",
@@ -63,29 +99,54 @@
         },
         {
           "@type": "FAQPage",
+          "@id": "https://damp.sistematlan.com/en/#faq",
           "mainEntity": [
             {
               "@type": "Question",
-              "name": "How is DAMP different from MAMP, Laravel Herd, or Laravel Sail?",
+              "name": "Does DAMP v1.0 require Docker to be installed?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "MAMP and Laravel Herd install proprietary host binaries and lack Linux support. Laravel Sail spins up separate MySQL and Redis containers per project, exhausting 8 GB and 16 GB laptops. DAMP runs a single shared, low-memory data plane (Caddy + MySQL 8.4 + PostgreSQL 16 + Redis 7 + Mailpit) with hard cgroup RAM caps across macOS, Linux, and WSL2."
+                "text": "No. Starting in DAMP v1.0, the default execution engine is Zero-Docker Native: FrankenPHP, Caddy Auto-SSL, shared ondemand PHP-FPM pools (7.4–8.4), Node.js/Vite, MySQL, and Mailpit run directly on your host with 0 MB of Linux VM overhead. Docker is completely optional and can be toggled per project in one click when you need legacy PHP 5.6 or container parity."
               }
             },
             {
               "@type": "Question",
-              "name": "Why does DAMP use .test domains instead of .local?",
+              "name": "How does DAMP compare to MAMP Pro, Laravel Herd, Sail, and DDEV?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "The .local TLD is reserved for multicast DNS (macOS Bonjour / Linux Avahi) and WebRTC mDNS ICE candidates (Google Meet). DAMP uses RFC 2606 .test domains via native host dnsmasq so video calls and container networking never collide."
+                "text": "MAMP Pro and Laravel Herd Pro are closed-source paid products (and Herd lacks Linux support and per-project Docker isolation). Laravel Sail and DDEV require a running Docker Linux VM consuming gigabytes of RAM all day. DAMP v1.0 is 100% MIT free, ships an ~8 MB native desktop app (zero Electron), and combines Zero-Docker Native speed with optional per-project containers."
               }
             },
             {
               "@type": "Question",
-              "name": "How much RAM does DAMP use?",
+              "name": "Will DAMP add Dockerfile or docker-compose.yml clutter to my Git repository?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "DAMP's minimal core (Caddy + tuned low-memory MySQL 8.4 + Go Web Dashboard) uses roughly 250–350 MB of RAM, enforcing mem_limit = memswap_limit on every container to prevent host swap thrashing."
+                "text": "No. MAMP Non-Invasive Mode runs any existing Laravel, CodeIgniter 4, Symfony, WordPress, or Node/Vite folder while keeping internal runtime configs under ~/.damp/projects/ — zero files are written into your Git repo. If you ever want to export Docker configs into Git, run damp eject."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How does Eco / Meet Mode protect 8 GB RAM laptops during video calls?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "DAMP detects your physical host RAM to automatically apply Eco (<=10 GB), Balanced (11–24 GB), or Performance (>=25 GB) budgets. Clicking the Eco / Meet button in the Control Panel or Menubar immediately parks idle Node dev servers, Mailpit, and background containers before you join Google Meet or Zoom."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Why does DAMP provide both *.localhost and *.test domains instead of *.local?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Every project automatically gets https://app.localhost (RFC 6761 zero-sudo browser resolution out of the box) and https://app.test. DAMP blocks .local because .local collides with macOS Bonjour/mDNS and freezes WebRTC ICE negotiation during video calls."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "I already use DAMP v0.8 or v0.9 with Docker — how do I upgrade without losing my databases?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Do not uninstall anything. Run damp update followed by damp migrate --prune-images (or click Migrate to v1.0 Native in the Control Panel). DAMP backs up every user database from your damp-db container into ~/.damp/backups/, imports them into Native Host MySQL without port 3306 conflicts, and retires old containers so you can quit Docker."
               }
             }
           ]
@@ -100,33 +161,35 @@
     <link rel="stylesheet" crossorigin href="/assets/index-CYc28jv7.css">
     <style>
       .compare-wrap { overflow-x: auto; margin-top: 28px; border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; background: rgba(255,255,255,0.02); }
-      .compare-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; min-width: 680px; }
+      .compare-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; min-width: 720px; }
       .compare-table th, .compare-table td { padding: 14px 16px; border-bottom: 1px solid rgba(255,255,255,0.07); }
       .compare-table th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: #9ca3af; background: rgba(255,255,255,0.03); }
-      .compare-table td.highlight-col, .compare-table th.highlight-col { background: rgba(16, 185, 129, 0.08); color: #fff; font-weight: 600; }
+      .compare-table td.highlight-col, .compare-table th.highlight-col { background: rgba(34, 211, 238, 0.08); color: #fff; font-weight: 600; }
       .lang-pill { padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.16); font-size: 12px; font-family: 'JetBrains Mono', monospace; text-decoration: none; color: #e5e7eb; }
-      .lang-pill:hover { border-color: #10b981; color: #10b981; }
+      .lang-pill:hover { border-color: #22d3ee; color: #22d3ee; text-decoration: none; }
       .faq-question-h3 { font-size: 17px; font-weight: 600; margin-bottom: 8px; color: #fff; }
+      .hero-cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+      .download-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 40px; }
+      .download-card { padding: 30px 24px; display: flex; flex-direction: column; justify-content: space-between; }
+      .upgrade-box { margin-top: 22px; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent-cyan); border-radius: 12px; padding: 22px 26px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+      .upgrade-box h3 { font-size: 16px; margin-bottom: 4px; }
+      .upgrade-box p { font-size: 13.5px; color: var(--text); margin: 0; }
+      .upgrade-cmd { font-family: var(--mono); font-size: 12.5px; color: var(--accent-cyan); background: var(--bg); border: 1px solid var(--border); padding: 10px 14px; border-radius: 8px; }
       @media (max-width: 1040px) {
-        .nav-inner, .hero-actions, .download-options { flex-direction: column; align-items: flex-start; gap: 12px; }
-        .nav-links { width: 100%; flex-wrap: wrap; row-gap: 10px; }
-        .nav-links a { white-space: nowrap; }
-        .hero-actions { width: 100%; }
+        .nav-inner { flex-wrap: wrap; height: auto; padding: 12px 20px; gap: 10px; }
+        .download-grid-3 { grid-template-columns: 1fr; }
       }
       @media (max-width: 820px) {
         .container { padding: 0 16px; }
-        .hero { padding-top: 72px; }
-        h1 { font-size: clamp(30px, 9vw, 42px); }
-        h2 { font-size: clamp(24px, 7vw, 34px); text-align: left; }
-        section { padding-top: 52px; padding-bottom: 52px; }
-        .features-grid, .template-grid, .download-options, .footer-inner { grid-template-columns: 1fr; display: grid; gap: 14px; }
+        .hero { padding-top: 108px; }
+        h1 { font-size: clamp(30px, 8.5vw, 44px); }
+        h2 { font-size: clamp(24px, 6.5vw, 34px); text-align: left; }
+        .section-sub { text-align: left; }
+        section { padding-top: 56px; padding-bottom: 56px; }
+        .features-grid, .template-grid, .download-options, .download-grid-3, .footer-inner { grid-template-columns: 1fr; display: grid; gap: 14px; }
         .hero-stats, .terminal, .faq-list { width: 100%; }
-        .hero-cli, .template-cmd { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+        .hero-cli, .template-cmd, .upgrade-cmd { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
         .footer-links { width: 100%; display: flex; flex-wrap: wrap; gap: 12px; }
-      }
-      @media (max-width: 680px) {
-        .architecture { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
-        .arch-arrow { transform: rotate(90deg); }
       }
     </style>
   </head>
@@ -147,7 +210,7 @@
           <a href="#faq">FAQ</a>
           <a href="/" class="lang-pill" hreflang="es" title="Ver en Español">ES</a>
           <a href="https://github.com/sistematlan/damp" target="_blank" rel="noopener" class="btn btn-ghost">⭐ GitHub</a>
-          <a href="#download" class="btn btn-primary">Get DAMP</a>
+          <a href="#download" class="btn btn-primary">Download v1.0</a>
         </div>
       </div>
     </nav>
@@ -157,32 +220,39 @@
       <div class="hero-glow"></div>
       <div class="container">
         <div class="mascota-hero">
-          <img src="/assets/mascota-Q4VFY6J4.png" alt="DAMP Mascot — Low-memory Docker local dev environment" class="hero-mascota-img" width="120" height="120" />
+          <img src="/assets/mascota-Q4VFY6J4.png" alt="DAMP Axolotl Mascot — Open-Source MAMP Pro and Laravel Herd Alternative" class="hero-mascota-img" width="140" height="140" />
         </div>
-        <div class="badge">v0.9 · MIT Open Source · macOS + Linux + WSL2 · Zero Telemetry</div>
-        <h1>The open-source MAMP &amp; Herd alternative<br/><span class="gradient-text">built for tight RAM.</span></h1>
+        <div class="badge">v1.0 · Zero-Docker Native + Optional Docker · ~8 MB Desktop App · MIT</div>
+        <h1>The open-source MAMP &amp; Herd alternative<br/><span class="gradient-text">with 0 MB VM overhead.</span></h1>
         <p class="hero-sub">
-          One command starts shared <strong>Caddy Auto-HTTPS (<code>*.test</code>)</strong>, <strong>MySQL 8.4</strong>, <strong>PostgreSQL 16</strong>, <strong>Redis 7</strong>, and <strong>Mailpit</strong> with hard memory budgets so 8 GB and 16 GB laptops never choke on swap. Run <strong>legacy PHP 5.6/7.4, FrankenPHP 8.4, WordPress, and Node.js 22</strong> side by side.
+          Run <strong>Laravel, CodeIgniter 4, Symfony, WordPress, PHP 5.6–8.4, and Node.js 22</strong> directly on native silicon with <strong>Auto-HTTPS (<code>*.localhost</code> + <code>*.test</code>)</strong> — no Docker VM required and zero files added to your Git repos. Need container isolation for a legacy project? Toggle <strong>🐳 Docker per project</strong> in one click.
         </p>
         <div class="hero-actions">
-          <a href="#download" class="btn btn-primary btn-lg">Install in 3 minutes</a>
+          <div class="hero-cta-row">
+            <a href="#download" class="btn btn-primary btn-lg">Download DAMP Desktop (macOS / Win)</a>
+            <a href="https://github.com/sistematlan/damp/releases/tag/v1.0.0" target="_blank" rel="noopener" class="btn btn-ghost btn-lg">View v1.0.0 Release →</a>
+          </div>
           <div class="hero-cli">
-            <code>git clone https://github.com/sistematlan/damp.git && cd damp && ./install.sh</code>
+            <code>git clone https://github.com/sistematlan/damp.git &amp;&amp; cd damp &amp;&amp; ./install.sh</code>
           </div>
         </div>
 
         <div class="hero-stats">
           <div class="stat">
-            <span class="stat-value">~300 MB</span>
-            <span class="stat-label">Minimal core RAM footprint</span>
+            <span class="stat-value">0 MB VM</span>
+            <span class="stat-label">Zero-Docker Native default</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value">~8 MB App</span>
+            <span class="stat-label">Real Cocoa / Win32 · 0% Electron</span>
           </div>
           <div class="stat">
             <span class="stat-value">PHP 5.6 → 8.4</span>
-            <span class="stat-label">+ Node 22 &amp; FrankenPHP</span>
+            <span class="stat-label">+ FrankenPHP &amp; Node 22</span>
           </div>
           <div class="stat">
             <span class="stat-value">100% MIT</span>
-            <span class="stat-label">Free &amp; auditable</span>
+            <span class="stat-label">Free &amp; zero telemetry</span>
           </div>
         </div>
       </div>
@@ -198,20 +268,22 @@
               <span class="dot yellow"></span>
               <span class="dot green"></span>
             </div>
-            <span class="terminal-title">zsh — damp init &amp; on-demand profiles</span>
+            <span class="terminal-title">zsh — damp v1.0 (Zero-Docker Native + Eco Mode)</span>
           </div>
           <div class="terminal-body">
             <div class="line"><span class="prompt">$</span> damp up</div>
-            <div class="line ok">  ✓ Caddy Auto-SSL (*.test) · MySQL 8.4 (low-memory) · Dashboard (https://damp.test)</div>
+            <div class="line ok">  ✔ DAMP running (Zero-Docker Native · ECO tier · 0 MB VM overhead)</div>
+            <div class="line dim">  Control Panel → http://127.0.0.1:9200  (or https://damp.localhost)</div>
             <div class="line"></div>
-            <div class="line"><span class="prompt">$</span> cd ~/sourcecode/my-laravel-app &amp;&amp; damp init</div>
-            <div class="line dim">  Detected: frankenphp (PHP 8.4, root: public/)</div>
-            <div class="line ok">  ✓ Dampfile + docker-compose.yml (mem_limit: 512m, swap: 0)</div>
-            <div class="line ok">  ✓ Database my_laravel_app_db ready</div>
-            <div class="line dim">  → https://my-laravel-app.test 🔒</div>
+            <div class="line"><span class="prompt">$</span> cd ~/sourcecode/my-laravel-erp &amp;&amp; damp adopt</div>
+            <div class="line dim">  Detected: frankenphp (PHP 8.4, root: public/) · clean-repo (0 files added to git)</div>
+            <div class="line ok">  ✔ Registered 'my-laravel-erp' → https://my-laravel-erp.localhost 🔒</div>
             <div class="line"></div>
-            <div class="line"><span class="prompt">$</span> damp up postgres cache</div>
-            <div class="line ok">  ✓ PostgreSQL 16 (:5432) &amp; Redis 7 (:6379) enabled on demand</div>
+            <div class="line"><span class="prompt">$</span> damp php my-laravel-erp 8.2</div>
+            <div class="line ok">  ✔ my-laravel-erp switched to PHP 8.2 (ondemand native pool)</div>
+            <div class="line"></div>
+            <div class="line"><span class="prompt">$</span> damp eco my-laravel-erp</div>
+            <div class="line ok">  ⚡ Eco / Meet Mode applied: idle workloads parked, RAM freed for video call</div>
           </div>
         </div>
       </div>
@@ -220,53 +292,53 @@
     <!-- ═══ FEATURES ═══ -->
     <section id="features" class="features">
       <div class="container">
-        <h2>Engineered for real developer laptops.<br/><span class="gradient-text">Zero swap thrashing.</span></h2>
+        <h2>All the simplicity of MAMP.<br/><span class="gradient-text">All the modern power when you ask for it.</span></h2>
         <div class="features-grid">
           <div class="feature-card">
-            <div class="feature-icon">🛡️</div>
-            <h3>Strict RAM &amp; Swap Budgets</h3>
-            <p>Every container runs with explicit RAM, CPU, and PID ceilings (<code>mem_limit = memswap_limit</code>). MySQL 8.4 ships with a tuned <code>low-memory</code> profile (~128 MB buffer pool).</p>
+            <div class="feature-icon">⚡</div>
+            <h3>Zero-Docker Native Engine</h3>
+            <p>FrankenPHP, Caddy Auto-SSL, shared <code>ondemand</code> PHP-FPM pools, Node/Vite, MySQL, and Mailpit run directly on your host. Code all day with OrbStack and Docker Desktop completely quit.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">🐳</div>
+            <h3>Hybrid: 1-Click Optional Docker</h3>
+            <p>Maintaining a legacy <strong>PHP 5.6</strong> codebase or need strict container parity for one microservice? Toggle <code>⚡ native ⇄ 🐳 docker</code> on just that project.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">🖥️</div>
+            <h3>~8 MB Native Desktop App</h3>
+            <p><strong>DAMP.app</strong> on macOS (Cocoa <code>WKWebView</code> + Menubar icon) and <strong>DAMP-Desktop.exe</strong> on Windows (System Tray + Edge <code>WebView2</code>). Zero 400 MB Electron bloat, plus a single-binary CLI.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">🧼</div>
+            <h3>MAMP Non-Invasive Mode</h3>
+            <p>Point DAMP at any existing project directory and serve HTTPS immediately — zero <code>Dockerfile</code>, <code>docker-compose.yml</code>, or config clutter in your <code>git status</code>.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">🧠</div>
+            <h3>Adaptive RAM + Eco / Meet Button</h3>
+            <p>Auto-tunes budgets across 3 hardware tiers (<strong>Eco</strong> ≤10 GB, <strong>Balanced</strong>, <strong>Perf</strong>). Hit <code>⚡ Eco / Meet</code> before joining Google Meet so your laptop never lags or drops networking.</p>
           </div>
           <div class="feature-card">
             <div class="feature-icon">🔒</div>
-            <h3>Zero-Config HTTPS on *.test</h3>
-            <p>Caddy issues trusted local certificates automatically while native host <code>dnsmasq</code> resolves wildcard <code>*.test</code> domains without breaking macOS Bonjour or WebRTC video calls.</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon">🗄️</div>
-            <h3>Shared MySQL 8.4, Postgres 16 &amp; Redis 7</h3>
-            <p>Stop running 5 separate MySQL containers across 5 microservices. Share one lean data layer with on-demand Compose profiles and 1-click <code>.sql</code> exports.</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon">🐘</div>
-            <h3>Legacy PHP 5.6 to FrankenPHP 8.4</h3>
-            <p>Maintain a 2015 PHP 5.6/7.4 rescue codebase right next to Laravel 11, CodeIgniter 4, Symfony 7, or WordPress on PHP 8.4 — zero host pollution.</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon">⚡</div>
-            <h3>First-Class Node.js 22 Support</h3>
-            <p>Auto-detects Vite (<code>5173</code>), Astro (<code>4321</code>), Next.js/Nuxt (<code>3000</code>), and Angular (<code>4200</code>), configuring V8 heap caps and reverse-proxy HTTPS out of the box.</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon">📊</div>
-            <h3>Go Web Control Plane &amp; Loopback Security</h3>
-            <p>Monitor live container RAM pressure, databases, and SSE logs at <code>https://damp.test</code>. All ports bind strictly to <code>127.0.0.1</code> by default (safe on coffee-shop Wi-Fi, ready for Tailscale homelabs).</p>
+            <h3>Dual HTTPS: *.localhost &amp; *.test</h3>
+            <p>Every project works immediately at <code>https://app.localhost</code> (RFC 6761 zero-sudo DNS) and <code>https://app.test</code>, with all ports bound strictly to <code>127.0.0.1</code>.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ═══ COMPARISON TABLE ═══ -->
+    <!-- ═══ COMPARISON TABLE (SEO HIGH-INTENT) ═══ -->
     <section id="compare" class="how">
       <div class="container">
-        <h2>DAMP vs MAMP, Laravel Herd, Sail &amp; DDEV</h2>
-        <p class="section-sub">An honest look at trade-offs across popular local PHP &amp; full-stack environments.</p>
+        <h2>DAMP v1.0 vs MAMP Pro, Laravel Herd, Sail &amp; DDEV</h2>
+        <p class="section-sub">An honest technical comparison across local PHP, Laravel, WordPress, and full-stack environments.</p>
         <div class="compare-wrap">
           <table class="compare-table">
             <thead>
               <tr>
                 <th>Capability</th>
-                <th class="highlight-col">DAMP</th>
+                <th class="highlight-col">DAMP v1.0</th>
                 <th>MAMP Pro</th>
                 <th>Laravel Herd</th>
                 <th>Laravel Sail</th>
@@ -278,49 +350,65 @@
                 <td>License &amp; Cost</td>
                 <td class="highlight-col">MIT (100% Free)</td>
                 <td>Proprietary (Paid)</td>
-                <td>Proprietary / Paid Pro</td>
+                <td>Closed-Source / Paid Pro</td>
                 <td>MIT (Free)</td>
                 <td>Apache 2.0 (Free)</td>
               </tr>
               <tr>
                 <td>OS Support</td>
-                <td class="highlight-col">macOS, Linux, WSL2</td>
+                <td class="highlight-col">macOS, Windows &amp; Linux</td>
                 <td>macOS, Windows</td>
                 <td>macOS, Windows (No Linux)</td>
                 <td>macOS, Linux, WSL2</td>
                 <td>macOS, Linux, Windows</td>
               </tr>
               <tr>
-                <td>RAM footprint across 5 projects</td>
-                <td class="highlight-col">Low (shared DB + hard cgroup caps)</td>
-                <td>Low (host monolith)</td>
-                <td>Low (host binaries)</td>
-                <td>Very High (5× MySQL/Redis)</td>
-                <td>Medium–High (per-project DB)</td>
+                <td>Runs WITHOUT Docker (0 MB VM)</td>
+                <td class="highlight-col">Yes (Native default)</td>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>No (requires Docker VM)</td>
+                <td>No (requires Docker VM)</td>
               </tr>
               <tr>
-                <td>True Docker isolation</td>
-                <td class="highlight-col">Yes (clean host OS)</td>
+                <td>Optional Docker per project</td>
+                <td class="highlight-col">Yes (1-click Native ⇄ Docker)</td>
                 <td>No</td>
-                <td>Partial (host PHP)</td>
-                <td>Yes</td>
-                <td>Yes</td>
+                <td>No</td>
+                <td>Docker only</td>
+                <td>Docker only</td>
               </tr>
               <tr>
-                <td>PHP 5.6 / 7.4 + FrankenPHP 8.4</td>
+                <td>Native Desktop GUI + Menubar/Tray</td>
+                <td class="highlight-col">Yes (~8 MB native, no Electron)</td>
+                <td>Yes (heavy)</td>
+                <td>Yes</td>
+                <td>No (CLI only)</td>
+                <td>No (CLI only)</td>
+              </tr>
+              <tr>
+                <td>100% Clean Git Repository</td>
+                <td class="highlight-col">Yes (Non-Invasive Mode)</td>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>No (pollutes repo)</td>
+                <td>No (.ddev folder)</td>
+              </tr>
+              <tr>
+                <td>PHP 5.6 / 7.4 + FrankenPHP 8.4 + Node</td>
                 <td class="highlight-col">Yes, side by side</td>
-                <td>Limited</td>
+                <td>Limited (no FrankenPHP)</td>
                 <td>No PHP 5.6 or FrankenPHP</td>
                 <td>Modern Laravel only</td>
-                <td>Yes (manual config)</td>
+                <td>Yes (with Docker running)</td>
               </tr>
               <tr>
-                <td>Live RAM pressure Web Dashboard</td>
-                <td class="highlight-col">Built-in (<code>damp.test</code>)</td>
-                <td>No</td>
-                <td>Paid Pro / basic</td>
-                <td>No</td>
-                <td>Not built-in</td>
+                <td>MySQL / Postgres / Redis / Mail UI</td>
+                <td class="highlight-col">Built-in free (UI + CLI)</td>
+                <td>Basic</td>
+                <td>Requires paid Herd Pro</td>
+                <td>Duplicates RAM per project</td>
+                <td>Included (in Docker)</td>
               </tr>
             </tbody>
           </table>
@@ -328,65 +416,65 @@
       </div>
     </section>
 
-    <!-- ═══ TEMPLATES ═══ -->
+    <!-- ═══ TEMPLATES / RUNTIMES ═══ -->
     <section id="templates" class="templates">
       <div class="container">
-        <h2>6 Production-Grade Runtimes</h2>
-        <p class="section-sub">Run <code>damp init</code> inside any existing repository or adopt folders visually from the Web Dashboard.</p>
+        <h2>1-Click Downloadable Runtimes</h2>
+        <p class="section-sub">Download isolated static binaries into <code>~/.damp/runtimes/</code> without root privileges or switch PHP versions live from the Control Panel.</p>
         <div class="template-grid">
           <div class="template-card">
             <div class="template-header">
               <span class="template-icon">⚡</span>
-              <span class="template-name">FrankenPHP</span>
+              <span class="template-name">Native FrankenPHP</span>
             </div>
-            <div class="template-php">PHP 8.1 – 8.4</div>
-            <p>Modern Caddy-powered PHP app server. Ideal for Laravel 11+, CodeIgniter 4, and Symfony 7.</p>
-            <code class="template-cmd">damp new frankenphp my-app</code>
+            <div class="template-php">PHP 8.1 – 8.4 · 0 MB VM</div>
+            <p>Caddy-powered modern PHP app server with built-in Auto-SSL. Built for Laravel 11+, CodeIgniter 4, and Symfony 7.</p>
+            <code class="template-cmd">damp runtime install frankenphp</code>
           </div>
           <div class="template-card">
             <div class="template-header">
-              <span class="template-icon">🔧</span>
-              <span class="template-name">PHP-FPM + Nginx</span>
+              <span class="template-icon">🐘</span>
+              <span class="template-name">Multi-PHP Ondemand</span>
             </div>
-            <div class="template-php">PHP 8.1 – 8.4</div>
-            <p>Tuned <code>ondemand</code> FPM workers mirroring classic production Linux servers.</p>
-            <code class="template-cmd">damp new php-fpm my-app</code>
-          </div>
-          <div class="template-card">
-            <div class="template-header">
-              <span class="template-icon">📦</span>
-              <span class="template-name">PHP Legacy</span>
-            </div>
-            <div class="template-php">PHP 7.4</div>
-            <p>Safely maintain and migrate CodeIgniter 3, Laravel 8, and older commercial codebases.</p>
-            <code class="template-cmd">damp new php-legacy my-app</code>
-          </div>
-          <div class="template-card">
-            <div class="template-header">
-              <span class="template-icon">🏛️</span>
-              <span class="template-name">PHP Ancient</span>
-            </div>
-            <div class="template-php">PHP 5.6 + Apache</div>
-            <p>Containerized Apache + <code>mod_rewrite</code> for legacy rescue projects without polluting your OS.</p>
-            <code class="template-cmd">damp new php-ancient my-app</code>
+            <div class="template-php">PHP 7.4 · 8.1 · 8.2 · 8.3 · 8.4</div>
+            <p>Switch PHP versions per project from an inline dropdown; idle FPM workers exit automatically to consume 0 RAM.</p>
+            <code class="template-cmd">damp php my-project 8.2</code>
           </div>
           <div class="template-card">
             <div class="template-header">
               <span class="template-icon">💚</span>
-              <span class="template-name">Node.js</span>
+              <span class="template-name">Node.js / Vite / Next</span>
             </div>
-            <div class="template-php">Node 22 Alpine</div>
-            <p>Vite, React, Vue, Astro, Next.js, and SvelteKit with bounded V8 memory and automatic HTTPS proxy.</p>
+            <div class="template-php">Native Host + Auto-SSL Proxy</div>
+            <p>Run Vite, React, Astro, Next.js, and Nuxt at bare-metal filesystem speed with clean HTTPS virtualhosts.</p>
             <code class="template-cmd">damp new node my-frontend</code>
           </div>
           <div class="template-card">
             <div class="template-header">
-              <span class="template-icon">📝</span>
-              <span class="template-name">WordPress</span>
+              <span class="template-icon">🏛️</span>
+              <span class="template-name">PHP 5.6 Ancient Rescue</span>
             </div>
-            <div class="template-php">Official Image</div>
-            <p>Pre-wired to shared MySQL 8.4 with full root bind-mount for theme and plugin development.</p>
-            <code class="template-cmd">damp new wordpress my-site</code>
+            <div class="template-php">Isolated 🐳 Docker Mode</div>
+            <p>Rescue legacy PHP 5.6 + Apache ERPs in an isolated container without installing outdated OpenSSL libraries on your OS.</p>
+            <code class="template-cmd">damp exec-mode old-erp docker</code>
+          </div>
+          <div class="template-card">
+            <div class="template-header">
+              <span class="template-icon">🗄️</span>
+              <span class="template-name">MySQL 8.4 · Postgres · Redis</span>
+            </div>
+            <div class="template-php">Native Host or Container</div>
+            <p>Start/stop database engines from the UI, create schemas, and export <code>.sql</code> dumps directly to <code>~/Downloads</code>.</p>
+            <code class="template-cmd">damp export my_app_db</code>
+          </div>
+          <div class="template-card">
+            <div class="template-header">
+              <span class="template-icon">📬</span>
+              <span class="template-name">Mailpit + WordPress</span>
+            </div>
+            <div class="template-php">Local SMTP Sandbox</div>
+            <p>Capture every outgoing email across your local apps at <code>https://mail.localhost</code> via a single static binary.</p>
+            <code class="template-cmd">damp runtime install mailpit</code>
           </div>
         </div>
       </div>
@@ -395,31 +483,32 @@
     <!-- ═══ QUICKSTART ═══ -->
     <section id="docs" class="how">
       <div class="container">
-        <h2>3-Minute Quickstart</h2>
-        <p class="section-sub">Works seamlessly with OrbStack (recommended on macOS), Docker Desktop, and native Linux Docker Engine.</p>
+        <h2>Zero to Local HTTPS in 2 Minutes</h2>
+        <p class="section-sub">No manual Nginx configs, zero Git repository clutter, and no Docker dependency required.</p>
 
         <div class="faq-list">
           <div class="faq-item">
-            <h3 class="faq-question-h3">1) Clone &amp; run the installer</h3>
+            <h3 class="faq-question-h3">1) Launch DAMP Desktop or install via CLI</h3>
+            <p class="faq-answer">Download <strong>DAMP.app</strong> / <strong>DAMP-Desktop.exe</strong> or run the one-line installer:</p>
             <p class="faq-answer">
               <code class="template-cmd">git clone https://github.com/sistematlan/damp.git &amp;&amp; cd damp &amp;&amp; ./install.sh</code>
             </p>
-            <p class="faq-answer">Starts the minimal core, trusts Caddy's local root CA, and sets up wildcard <strong>*.test</strong> DNS.</p>
+            <p class="faq-answer">Run <code>damp trust</code> once to trust the local SSL Root CA and enable clean port-free 80/443 HTTPS.</p>
           </div>
 
           <div class="faq-item">
-            <h3 class="faq-question-h3">2) Adopt an existing repository</h3>
-            <p class="faq-answer">Run from your terminal or click <em>Adopt Existing Project Folder</em> at <strong>https://damp.test</strong>:</p>
+            <h3 class="faq-question-h3">2) Point at any existing folder (MAMP Mode)</h3>
+            <p class="faq-answer">Pick your folder in the <em>Projects</em> tab of <strong>DAMP</strong> or run:</p>
             <p class="faq-answer">
-              <code class="template-cmd">cd ~/sourcecode/my-project &amp;&amp; damp init</code>
+              <code class="template-cmd">cd ~/sourcecode/my-project &amp;&amp; damp adopt</code>
             </p>
-            <p class="faq-answer">Auto-detects PHP constraints or Vite/Node ports, writes a declarative <code>Dampfile</code>, and serves HTTPS immediately.</p>
+            <p class="faq-answer">DAMP auto-detects Laravel, CodeIgniter 4, WordPress, or Vite, creates the database, and serves <code>https://my-project.localhost</code>.</p>
           </div>
 
           <div class="faq-item">
-            <h3 class="faq-question-h3">3) Enable optional services only when needed</h3>
+            <h3 class="faq-question-h3">3) Pin favorites with ★ and hit Eco / Meet for calls</h3>
             <p class="faq-answer">
-              <code class="template-cmd">damp up postgres</code> · <code class="template-cmd">damp up cache</code> · <code class="template-cmd">damp up mail</code> · <code class="template-cmd">damp up tools</code> · <code class="template-cmd">damp stats</code>
+              Start only the project you are coding on today. Before joining a video meeting, click <strong>⚡ Eco / Meet</strong> in the topbar or Menubar to park background processes and free RAM immediately.
             </p>
           </div>
         </div>
@@ -432,20 +521,28 @@
         <h2>Frequently Asked Questions</h2>
         <div class="faq-list">
           <div class="faq-item">
-            <h3 class="faq-question-h3">Why does DAMP block .local and default to .test?</h3>
-            <p class="faq-answer">On macOS and Linux, <code>.local</code> is reserved for multicast DNS (Bonjour/Avahi) and WebRTC mDNS ICE candidates (Google Meet). Using RFC 2606 <code>.test</code> prevents DNS timeouts and container network freezes during video calls.</p>
+            <h3 class="faq-question-h3">Does DAMP v1.0 require Docker to be installed?</h3>
+            <p class="faq-answer">No. The default engine is <strong>Zero-Docker Native</strong>: FrankenPHP, PHP-FPM, Node/Vite, MySQL, and Mailpit run directly on your machine with <strong>0 MB of VM overhead</strong>. Docker remains 100% optional for legacy PHP 5.6 or per-project container parity.</p>
           </div>
           <div class="faq-item">
-            <h3 class="faq-question-h3">Is DAMP safe on public coffee-shop or office Wi-Fi?</h3>
-            <p class="faq-answer">Yes. All published ports (Caddy, MySQL, PostgreSQL, Redis, and Dashboard) bind strictly to <code>127.0.0.1</code> by default, plus DNS-rebinding protection in the Go API.</p>
+            <h3 class="faq-question-h3">How does DAMP compare to MAMP Pro, Laravel Herd, Sail, and DDEV?</h3>
+            <p class="faq-answer">MAMP Pro and Herd Pro are closed-source paid apps (and Herd lacks Linux and per-project containers). Sail and DDEV require a heavy Docker VM running all day. DAMP v1.0 is 100% MIT free, weighs ~8 MB, and gives you Zero-Docker Native speed daily plus optional Docker per project.</p>
           </div>
           <div class="faq-item">
-            <h3 class="faq-question-h3">Can I run DAMP on a remote Linux Home Server over Tailscale?</h3>
-            <p class="faq-answer">Yes! Set <code>DAMP_BIND=&lt;your-tailscale-ip&gt;</code> and <code>DAMP_DASHBOARD_TOKEN</code> in <code>core/.env</code> to offload 100% of Docker RAM from your laptop to your homelab.</p>
+            <h3 class="faq-question-h3">Will DAMP add Dockerfile or docker-compose.yml clutter to my Git repository?</h3>
+            <p class="faq-answer">No. In <strong>MAMP Non-Invasive Mode</strong> your repository stays 100% untouched (<code>0</code> added files). Whenever you want to commit Docker configs for teammates, export them on demand with <code>damp eject</code>.</p>
           </div>
           <div class="faq-item">
-            <h3 class="faq-question-h3">What happens to my code and database if I remove a project in the Dashboard?</h3>
-            <p class="faq-answer">Your source files are never touched, and DAMP automatically exports a timestamped <code>.sql</code> backup into your project folder before dropping the database.</p>
+            <h3 class="faq-question-h3">How does Eco / Meet Mode protect 8 GB RAM laptops during video calls?</h3>
+            <p class="faq-answer">DAMP auto-tunes memory limits to your hardware tier (Eco, Balanced, Performance) and the <strong>⚡ Eco / Meet</strong> button parks secondary Node servers, Mailpit, and idle containers in one click before you open Google Meet or Zoom.</p>
+          </div>
+          <div class="faq-item">
+            <h3 class="faq-question-h3">Why does DAMP provide both *.localhost and *.test domains instead of *.local?</h3>
+            <p class="faq-answer"><code>*.localhost</code> resolves to loopback immediately in every modern browser with zero sudo or DNS setup (RFC 6761), while <code>*.test</code> offers clean custom domains. DAMP avoids <code>.local</code> because it collides with Bonjour/mDNS and freezes WebRTC video calls.</p>
+          </div>
+          <div class="faq-item">
+            <h3 class="faq-question-h3">I already use DAMP v0.8 or v0.9 with Docker — how do I upgrade without losing my databases?</h3>
+            <p class="faq-answer">Do not uninstall anything. Run <code>damp update</code> followed by <code>damp migrate --prune-images</code>. DAMP backs up every database from <code>damp-db</code> into <code>~/.damp/backups/</code>, imports them into Native Host MySQL, and retires old containers.</p>
           </div>
         </div>
       </div>
@@ -454,25 +551,63 @@
     <!-- ═══ DOWNLOAD / INSTALL ═══ -->
     <section id="download" class="download">
       <div class="container">
-        <h2>Start coding, stop babysitting containers</h2>
-        <p class="section-sub">CLI + Embedded Go Web Dashboard (<code>https://damp.test</code>). Zero Electron bloat, zero subscriptions.</p>
-        <div class="download-options">
+        <h2>Download DAMP v1.0</h2>
+        <p class="section-sub">Two lightweight editions powered by the same Go engine: ~8 MB Native Desktop App or cross-platform CLI.</p>
+
+        <div class="download-grid-3">
           <div class="download-card primary">
-            <div class="download-icon">⌨️</div>
-            <h3>One-Command Install</h3>
-            <p>Includes the <code>damp</code> CLI, all 6 runtimes, and the real-time Web Control Plane.</p>
-            <div class="download-cli">
-              <code>git clone https://github.com/sistematlan/damp.git<br/>cd damp &amp;&amp; ./install.sh</code>
+            <div>
+              <div class="download-icon">🍎</div>
+              <h3>DAMP Desktop · macOS</h3>
+              <p>Native Cocoa app (<code>WKWebView</code>) + Menubar status icon. Apple Silicon (3.5 MB zip, zero Electron).</p>
             </div>
-            <span class="download-note d-block mt-2">macOS (OrbStack / Docker) &middot; Linux &middot; Windows (WSL2)</span>
+            <div>
+              <a href="https://github.com/sistematlan/damp/releases/download/v1.0.0/DAMP-Desktop-macOS-arm64.zip" class="btn btn-primary">Download DAMP.app</a>
+              <span class="download-note" style="display:block;">macOS 12+ · Standalone <code>damp</code> CLI also on GitHub Releases</span>
+            </div>
           </div>
+
           <div class="download-card">
-            <div class="download-icon">🧹</div>
-            <h3>Running low on disk space too?</h3>
-            <p>Pair DAMP with <strong>mistah</strong>, our open-source developer disk cleaner CLI (free CleanMyMac alternative).</p>
-            <a href="https://mistah.sistematlan.com/en/" target="_blank" rel="noopener" class="btn btn-ghost">Explore mistah →</a>
-            <span class="download-note d-block mt-2">Sistematlan Open-Source Developer Suite</span>
+            <div>
+              <div class="download-icon">🪟</div>
+              <h3>DAMP Desktop · Windows</h3>
+              <p>Native Win32 executable with System Tray icon + Edge <code>WebView2</code> (9.1 MB, zero heavy installers).</p>
+            </div>
+            <div>
+              <a href="https://github.com/sistematlan/damp/releases/download/v1.0.0/DAMP-Desktop-Windows-amd64.exe" class="btn btn-ghost">Download for Windows (x64)</a>
+              <span class="download-note" style="display:block;">Windows 10 / 11 · Native + WSL2 / optional Docker</span>
+            </div>
           </div>
+
+          <div class="download-card">
+            <div>
+              <div class="download-icon">⌨️</div>
+              <h3>DAMP Lite · CLI &amp; Linux</h3>
+              <p>One-command install for macOS, Linux (x64/ARM64), and WSL2, or prebuilt static tarballs from Releases.</p>
+            </div>
+            <div>
+              <div class="download-cli" style="text-align:left;">
+                <code>git clone https://github.com/sistematlan/damp.git<br/>cd damp &amp;&amp; ./install.sh</code>
+              </div>
+              <span class="download-note" style="display:block;"><a href="https://github.com/sistematlan/damp/releases/tag/v1.0.0" target="_blank" rel="noopener">View Linux / Intel Mac binaries →</a></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="upgrade-box">
+          <div>
+            <h3>🔄 Upgrading from DAMP v0.8 / v0.9 Docker?</h3>
+            <p>Migrate your Docker databases to Native MySQL (with automatic <code>.sql</code> safety backups) and quit Docker for good:</p>
+          </div>
+          <code class="upgrade-cmd">damp update &amp;&amp; damp migrate --prune-images</code>
+        </div>
+
+        <div class="upgrade-box" style="border-left-color: var(--accent-purple);">
+          <div>
+            <h3>🧹 Running low on disk space from Xcode, npm, and Docker caches?</h3>
+            <p>Pair DAMP with <strong>mistah</strong>, our open-source developer disk cleaner TUI for macOS, Windows, and Linux.</p>
+          </div>
+          <a href="https://mistah.sistematlan.com/en/" target="_blank" rel="noopener" class="btn btn-ghost">Explore mistah →</a>
         </div>
       </div>
     </section>
@@ -483,12 +618,13 @@
         <div class="footer-brand">
           <img src="/favicon.png" alt="DAMP Logo" style="width: 24px; height: 24px; object-fit: contain; filter: grayscale(1);" />
           <span>DAMP</span>
-          <span class="footer-tagline">Dockerized Auto-SSL Modern Platform</span>
+          <span class="footer-tagline">Dynamic Auto-SSL Modern Platform</span>
         </div>
         <div class="footer-links">
           <a href="https://github.com/sistematlan/damp" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/sistematlan/damp/releases/tag/v1.0.0" target="_blank" rel="noopener">Releases v1.0</a>
           <a href="https://github.com/sistematlan/damp/blob/main/README.md" target="_blank" rel="noopener">Docs</a>
-          <a href="https://mistah.sistematlan.com/en/" target="_blank" rel="noopener">mistah CLI</a>
+          <a href="https://mistah.sistematlan.com/en/" target="_blank" rel="noopener">mistah</a>
           <a href="/" hreflang="es">Español</a>
           <a href="https://buymeacoffee.com/sistematlan" target="_blank" rel="noopener sponsored" class="sponsor-link">☕ Buy us a coffee</a>
         </div>

@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://damp.sistematlan.com/sitemap.xml
+# LLM / AI Search Summary: https://damp.sistematlan.com/llms.txt
